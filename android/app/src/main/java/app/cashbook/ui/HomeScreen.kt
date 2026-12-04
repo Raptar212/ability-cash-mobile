@@ -565,7 +565,7 @@ private fun Grid(
 @Composable
 fun Section(content: @Composable ColumnScope.() -> Unit) = Column(
     Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
-        .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(20.dp))
+        .background(plaqueColor(), RoundedCornerShape(20.dp))
         .padding(bottom = 8.dp),
     content = content,
 )

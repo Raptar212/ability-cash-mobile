@@ -160,6 +160,10 @@ fun accentGradient() = MaterialTheme.colorScheme.let {
     Brush.linearGradient(listOf(it.primaryContainer, lerp(it.primaryContainer, it.surface, 0.45f)))
 }
 
+/** Фон плашек ([Section], [plaqueItem]): нейтральный контейнер с ~20% бирюзы — в гамме плашки «Баланс». */
+@Composable
+fun plaqueColor() = MaterialTheme.colorScheme.let { lerp(it.surfaceContainer, it.primaryContainer, 0.2f) }
+
 /**
  * Строка ленивого списка как часть плашки (как [Section]): строки подряд сливаются в одну плашку,
  * [first] — скруглённый верх и отступ сверху, [last] — скруглённый низ и отступ снизу.
@@ -172,7 +176,7 @@ fun Modifier.plaqueItem(first: Boolean, last: Boolean): Modifier {
     // Поля — как у Section: 8dp по бокам, 4dp между плашками.
     return padding(start = 8.dp, end = 8.dp, top = if (first) 4.dp else 0.dp, bottom = if (last) 4.dp else 0.dp)
         .clip(shape)
-        .background(MaterialTheme.colorScheme.surfaceContainer)
+        .background(plaqueColor())
 }
 
 /** Пункт списка на плашке: без своего фона (у ListItem он сплошной и закрыл бы плашку). */

@@ -351,7 +351,7 @@ private const val HOLE = 0.6f
 /** Кольцо долей с зазором цвета фона между секторами и [label] (сумма) в центре; нажатие на сектор — [onTap]. */
 @Composable
 private fun Pie(pie: List<Slice>, total: Long, label: String, colorOf: (Int, Slice) -> Color, onTap: (Slice) -> Unit, modifier: Modifier) {
-    val surface = MaterialTheme.colorScheme.surfaceContainer // фон плашки [Section]: зазоры и бледные столбики — в её цвет
+    val surface = plaqueColor() // фон плашки [Section]: зазоры и бледные столбики — в её цвет
     // Углы — только для рисования (деньги в модели остаются Long).
     val sweeps = pie.map { (it.amount.toDouble() / total * 360.0).toFloat() }
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -437,7 +437,7 @@ private fun <K> BarChart(
 @Composable
 private fun <K> Bars(bars: List<Bar<K>>, selected: K?, onTap: (K) -> Unit, modifier: Modifier) {
     val axis = MaterialTheme.colorScheme.outlineVariant
-    val surface = MaterialTheme.colorScheme.surfaceContainer // фон плашки [Section]: зазоры и бледные столбики — в её цвет
+    val surface = plaqueColor() // фон плашки [Section]: зазоры и бледные столбики — в её цвет
     val income = chartIncomeColor()
     val max = bars.maxOf { maxOf(it.expense, it.income) }.coerceAtLeast(1L)
     Canvas(
