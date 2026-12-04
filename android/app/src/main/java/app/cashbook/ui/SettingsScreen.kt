@@ -83,9 +83,9 @@ fun List<AccountBalance>.inUserOrder(): List<AccountBalance> {
 /** Пункт настроек: название, подпись (что внутри раздела) и действие. */
 class SettingsItem(val title: String, val subtitle: String? = null, val onClick: () -> Unit)
 
-/** Экран-список пунктов: сами настройки (☰) и их разделы. */
+/** Экран-список пунктов: сами настройки (вкладка, [onBack] null — без стрелки) и их разделы. */
 @Composable
-fun SettingsScreen(title: String, items: List<SettingsItem>, onBack: () -> Unit) {
+fun SettingsScreen(title: String, items: List<SettingsItem>, onBack: (() -> Unit)?) {
     SettingsScaffold(title, onBack) {
         LazyColumn(Modifier.fillMaxSize()) {
             items(items) { item ->
@@ -102,11 +102,11 @@ fun SettingsScreen(title: String, items: List<SettingsItem>, onBack: () -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScaffold(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+private fun SettingsScaffold(title: String, onBack: (() -> Unit)?, content: @Composable () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+                navigationIcon = { onBack?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } } },
                 title = { Text(title) },
             )
         },
@@ -128,6 +128,19 @@ fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onWidget: () 
             headlineContent = { Text("Виджет") },
             supportingContent = { Text("Что видно на виджете «Баланс»") },
             modifier = Modifier.clickable(onClick = onWidget),
+        )
+        HorizontalDivider()
+        val context = LocalContext.current
+        var cards by remember { mutableStateOf(AccountCards.enabled(context)) }
+        fun setCards(on: Boolean) {
+            cards = on
+            AccountCards.save(context, on)
+        }
+        ListItem(
+            headlineContent = { Text("Счета карточками") },
+            supportingContent = { Text("Эксперимент: на главной счета — карточки в ленте, листается по кругу") },
+            trailingContent = { Switch(checked = cards, onCheckedChange = ::setCards) },
+            modifier = Modifier.clickable { setCards(!cards) },
         )
         HorizontalDivider()
     }

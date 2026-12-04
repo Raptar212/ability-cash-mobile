@@ -10,6 +10,19 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -29,7 +42,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -84,6 +96,7 @@ import app.cashbook.data.CategoryKind
 import app.cashbook.data.Money
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -144,7 +157,6 @@ fun HomeScreen(
     onCategoryFeed: (Long) -> Unit, // долгий тап по статье — её лента (расход или доход)
     onNewAccount: () -> Unit,
     onDrop: (Node, Node) -> Unit,
-    onSettings: () -> Unit,
     onOperations: () -> Unit,
     onToday: (epochDay: Long) -> Unit,
     pulse: Set<Node> = emptySet(),
@@ -161,6 +173,11 @@ fun HomeScreen(
     val today = remember { LocalDate.now().toEpochDay() }
     val daySums by remember { dao.categorySums(today, today) }.collectAsState(initial = emptyList())
     val currencies by remember { dao.currencies() }.collectAsState(initial = emptyList())
+    // Эксперимент «счета карточками» — читается при входе на главный (переключают в настройках).
+    val context = LocalContext.current
+    val cards = remember { AccountCards.enabled(context) }
+    val accountColors by remember { if (cards) dao.allAccounts() else flowOf(emptyList()) }.collectAsState(initial = emptyList())
+    val colorById = accountColors.associate { it.id to Color(accountArgb(it.id, it.color)) }
 
     val precisions = currencies.associate { it.code to it.precision }
     val rolled = remember(categories, sums) { rollUp(categories, sums) }
@@ -174,8 +191,11 @@ fun HomeScreen(
     }.withInitials()
     val accountCells = balances.inUserOrder().map {
         // На кружке счёта — знак его валюты (₴, $, €; прочие — код): различает счета по валюте, имя — подпись.
+        // Карточка — в цвете счёта и с копейками (остаток крупно); кружок — общий жёлтый.
         Cell(
-            Node(NodeKind.ACCOUNT, it.accountId), it.name, "${fmt(it.balance, 0)} ${symbol(it.currencyCode)}", AccountColor,
+            Node(NodeKind.ACCOUNT, it.accountId), it.name,
+            "${fmt(it.balance, if (cards) it.precision else 0)} ${symbol(it.currencyCode)}",
+            if (cards) colorById[it.accountId] ?: AccountColor else AccountColor,
             it.balance < 0, initials = symbol(it.currencyCode),
         )
     }
@@ -188,6 +208,9 @@ fun HomeScreen(
 
     // Перетаскивание: прямоугольники кружков в координатах корня → цель под пальцем.
     val bounds = remember { mutableStateMapOf<Node, Rect>() }
+    // Все размещённые копии кружка/карточки (в закольцованной ленте их бывает две): уходит одна —
+    // цель броска берётся у оставшейся, а не пропадает до следующей раскладки.
+    val copies = remember { HashMap<Node, LinkedHashMap<Any, Rect>>() }
     var drag by remember { mutableStateOf<Dragging?>(null) }
     // Конец перетаскивания (uptime): отпускание после перетаскивания — не клик по кружку.
     var dragEndedAt by remember { mutableStateOf(0L) }
@@ -271,45 +294,62 @@ fun HomeScreen(
 
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
-    fun cellModifier(cell: Cell): Modifier {
+    fun cellModifier(cell: Cell, dragAfterLongPress: Boolean = false): Modifier {
         val node = cell.node
         val currentCell by rememberUpdatedState(cell) // сумма меняется — жест не перезапускается
-        DisposableEffect(node) { onDispose { bounds.remove(node) } }
+        // Свои границы: в закольцованной ленте у счёта бывает вторая копия (заготовка за краем) —
+        // её уход не стирает границы видимой карточки, перетаскивание начинается от своей.
+        val mine = remember { arrayOfNulls<Rect>(1) }
+        DisposableEffect(node) {
+            onDispose {
+                val left = copies[node]?.apply { remove(mine) }
+                val other = left?.values?.lastOrNull()
+                if (other != null) bounds[node] = other else bounds.remove(node)
+            }
+        }
         // Перетаскивание — сразу, как палец сдвинулся (без задержки); тап — открыть. Экран листается
         // свайпом по заголовкам секций и по расходам: они не тащатся.
         // Расход — только цель броска: сам не тащится.
         val base = Modifier
-            .onGloballyPositioned { bounds[node] = it.boundsInRoot() }
-            .then(if (node.kind == NodeKind.EXPENSE) Modifier else Modifier.pointerInput(node) {
-                detectDragGestures(
-                    onDragStart = { p ->
-                        if (absorbing == null) bounds[node]?.let {
+            .onGloballyPositioned {
+                mine[0] = it.boundsInRoot()
+                copies.getOrPut(node) { LinkedHashMap() }[mine] = it.boundsInRoot()
+                bounds[node] = it.boundsInRoot()
+            }
+            .then(if (node.kind == NodeKind.EXPENSE) Modifier else Modifier.pointerInput(node, dragAfterLongPress) {
+                val start = { p: Offset ->
+                    if (absorbing == null) mine[0]?.let {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        drag = Dragging(currentCell, it.topLeft + p)
+                    }
+                }
+                val end = {
+                    dragEndedAt = SystemClock.uptimeMillis()
+                    val d = drag
+                    drag = null
+                    // Палец над шапкой — кружки, прокрученные под неё, не цели.
+                    if (d != null && visible.contains(d.pos)) {
+                        val hit = bounds.entries.firstOrNull { it.key != node && it.value.contains(d.pos) }
+                        if (hit != null && dropType(node, hit.key) != null) {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            drag = Dragging(currentCell, it.topLeft + p)
+                            absorbing = Absorb(d.cell, d.pos, hit.value.center, node, hit.key)
                         }
-                    },
-                    onDrag = { change, delta ->
-                        change.consume()
-                        drag = drag?.let { it.copy(pos = it.pos + delta) }
-                    },
-                    onDragEnd = {
-                        dragEndedAt = SystemClock.uptimeMillis()
-                        val d = drag
-                        drag = null
-                        // Палец над шапкой — кружки, прокрученные под неё, не цели.
-                        if (d != null && visible.contains(d.pos)) {
-                            val hit = bounds.entries.firstOrNull { it.key != node && it.value.contains(d.pos) }
-                            if (hit != null && dropType(node, hit.key) != null) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                absorbing = Absorb(d.cell, d.pos, hit.value.center, node, hit.key)
-                            }
-                        }
-                    },
-                    onDragCancel = {
-                        dragEndedAt = SystemClock.uptimeMillis()
-                        drag = null
-                    },
-                )
+                    }
+                }
+                val cancel = {
+                    dragEndedAt = SystemClock.uptimeMillis()
+                    drag = null
+                }
+                val move = { change: PointerInputChange, delta: Offset ->
+                    change.consume()
+                    drag = drag?.let { it.copy(pos = it.pos + delta) }
+                }
+                // Карточки в ленте: свайп листает ленту, перетаскивание — после долгого нажатия.
+                if (dragAfterLongPress) {
+                    detectDragGesturesAfterLongPress(start, end, cancel, move)
+                } else {
+                    detectDragGestures(start, end, cancel, move)
+                }
             })
         // Подписи действий для TalkBack: «Двойное нажатие — …», «Двойное нажатие с удержанием — …».
         val action = when (node.kind) {
@@ -338,9 +378,8 @@ fun HomeScreen(
                 // Баланс и расходы за месяц/день — три равные колонки через разделитель; расходы — входы в ленты.
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().height(IntrinsicSize.Min)
-                        .padding(end = 16.dp, top = 4.dp, bottom = 12.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
                 ) {
-                    IconButton(onClick = onSettings) { Icon(Icons.Filled.Menu, "Настройки") }
                     HeaderValue(
                         "Баланс",
                         multi(balanceByCurrency, precisions, compact = false, sep = "\n"),
@@ -379,7 +418,11 @@ fun HomeScreen(
             val pulsePhase = { pulseAnim.value }
             Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                 Grid("Доходы", incomeCells, target, pulse, pulsePhase, onAdd = { newCategory = CategoryKind.INCOME }) { cellModifier(it) }
-                Grid("Счета", accountCells, target, pulse, pulsePhase, onAdd = onNewAccount, addLabel = "Новый счёт") { cellModifier(it) }
+                if (cards) {
+                    Cards("Счета", accountCells, target, pulse, pulsePhase, onAdd = onNewAccount) { cellModifier(it, dragAfterLongPress = true) }
+                } else {
+                    Grid("Счета", accountCells, target, pulse, pulsePhase, onAdd = onNewAccount, addLabel = "Новый счёт") { cellModifier(it) }
+                }
                 Grid("Расходы", expenseCells, target, pulse, pulsePhase, onAdd = { newCategory = CategoryKind.EXPENSE }) { cellModifier(it) }
             }
             absorbing?.let { a ->
@@ -438,12 +481,7 @@ private fun Grid(
     addLabel: String = "Новая статья: $title",
     cellModifier: @Composable (Cell) -> Modifier,
 ) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = if (onAdd == null) 12.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-        if (onAdd != null) {
-            IconButton(onClick = onAdd) { Icon(Icons.Filled.Add, addLabel) }
-        }
-    }
+    SectionHeader(title, onAdd, addLabel)
     // Подписи ряда в две строки, если хоть одно название из нескольких слов не влезает в одну (длинное
     // название, крупный шрифт). Одно слово переносится только по слогам, а на это система не всегда
     // способна, — такое слово остаётся в одну строку с «…», а не рвётся посередине.
@@ -495,6 +533,88 @@ private fun Grid(
         }
     }
     HorizontalDivider(Modifier.padding(top = 8.dp))
+}
+
+/** Заголовок секции; [onAdd] — «+» справа. */
+@Composable
+private fun SectionHeader(title: String, onAdd: (() -> Unit)?, addLabel: String) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = if (onAdd == null) 12.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        if (onAdd != null) {
+            IconButton(onClick = onAdd) { Icon(Icons.Filled.Add, addLabel) }
+        }
+    }
+}
+
+/** Середина «бесконечной» ленты: с неё начинаем, чтобы листать в обе стороны. */
+private const val LOOP_MIDDLE = Int.MAX_VALUE / 2
+
+/**
+ * Счета карточками (эксперимент): видно две целиком и край третьей. Больше двух — лента
+ * закольцована (листается в обе стороны без конца), иначе просто ряд.
+ */
+@Composable
+private fun Cards(
+    title: String,
+    cells: List<Cell>,
+    hover: Node?,
+    pulse: Set<Node>,
+    pulsePhase: () -> Float,
+    onAdd: () -> Unit,
+    cellModifier: @Composable (Cell) -> Modifier,
+) {
+    SectionHeader(title, onAdd, "Новый счёт")
+    val n = cells.size
+    val loop = n > 2
+    // Первый видимый — первый счёт: середина, кратная числу счетов. Число счетов сменилось — заново.
+    val state = key(n) { rememberLazyListState(if (loop) LOOP_MIDDLE - LOOP_MIDDLE % n else 0) }
+    val width = (LocalConfiguration.current.screenWidthDp.dp - 16.dp) / 2.3f
+    LazyRow(
+        state = state,
+        flingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start), // карточка встаёт к левому краю
+        contentPadding = PaddingValues(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+    ) {
+        items(if (loop) Int.MAX_VALUE else n) { i ->
+            val c = cells[i % n]
+            AccountCard(c, cellModifier(c).width(width), highlighted = c.node == hover, pulse = if (c.node in pulse) pulsePhase else null)
+        }
+    }
+    HorizontalDivider(Modifier.padding(top = 8.dp))
+}
+
+/** Текст на карточке: тёмный на светлом цвете счёта, белый на тёмном. */
+private fun onCard(color: Color) = if (color.luminance() > 0.5f) Color(0xFF1C1B1F) else Color.White
+
+/** Карточка счёта: имя сверху, остаток крупно снизу; [highlighted] — цель броска, [pulse] — как у кружка. */
+@Composable
+private fun AccountCard(cell: Cell, modifier: Modifier, highlighted: Boolean, pulse: (() -> Float)?) {
+    val scale by animateFloatAsState(if (highlighted) 1.06f else 1f, label = "drop-target")
+    val shape = RoundedCornerShape(16.dp)
+    val text = onCard(cell.color)
+    Column(
+        modifier
+            .graphicsLayer {
+                val s = scale * (1f + 0.06f * (pulse?.let { bump(it()) } ?: 0f))
+                scaleX = s
+                scaleY = s
+            }
+            .height(104.dp)
+            .then(if (highlighted) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            .clip(shape)
+            .background(cell.color)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(cell.label, color = text, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            cell.amount,
+            color = if (cell.negative) MaterialTheme.colorScheme.error else text,
+            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /**

@@ -106,7 +106,8 @@ val Operation.type: OperationType
 /** Две суммы одной операции в разных валютах — источник курса. */
 data class Exchange(val fromCode: String, val fromAmount: Long, val toCode: String, val toAmount: Long)
 
-data class CategorySum(val categoryId: Long, val currencyCode: String, val amount: Long)
+/** Сумма статьи в валюте за период и число её операций. */
+data class CategorySum(val categoryId: Long, val currencyCode: String, val amount: Long, val count: Int = 0)
 
 /** Сумма доходов или расходов за день [date] (epochDay) в валюте счёта. */
 data class DaySum(val date: Long, val expense: Boolean, val currencyCode: String, val amount: Long)

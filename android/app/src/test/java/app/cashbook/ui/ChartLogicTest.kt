@@ -61,6 +61,25 @@ class ChartLogicTest {
         assertEquals(many.take(6), fold(many.take(6))) // 6 долей — без «Другого»
     }
 
+    @Test fun countsRollUpToSliceAndOther() {
+        val sums = listOf(
+            CategorySum(13, "UAH", m("10"), 2),
+            CategorySum(15, "UAH", m("5"), 3), // внук → Продукты
+            CategorySum(27, "UAH", m("7"), 1),
+        )
+        val s = slices(tree, sums, CategoryKind.EXPENSE, "UAH", null)
+        assertEquals(listOf(5, 1), s.map { it.count })
+        val many = (1..8).map { Slice(it.toLong(), "c$it", (10 - it).toLong(), false, it) }
+        assertEquals(6 + 7 + 8, fold(many).last().count)
+    }
+
+    @Test fun operationsCountRussianPlural() {
+        assertEquals(
+            listOf("1 операция", "3 операции", "5 операций", "11 операций", "21 операция", "112 операций", "0 операций"),
+            listOf(1, 3, 5, 11, 21, 112, 0).map(::operationsCount),
+        )
+    }
+
     @Test fun percentRoundsHalfUpWithoutOverflow() {
         assertEquals(33, percent(1, 3))
         assertEquals(67, percent(2, 3))

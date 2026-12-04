@@ -46,11 +46,11 @@ interface CashDao {
 
     /**
      * Суммы доходов и расходов по статьям за [from]..[to] (epochDay), по валюте счёта, а
-     * пересчитанные (`baseAmount`) — в базовой валюте. Переводы (обе стороны) не считаются.
+     * пересчитанные (`baseAmount`) — в базовой валюте, и число операций. Переводы (обе стороны) не считаются.
      */
     @Query(
         """
-        SELECT o.categoryId AS categoryId, $CODE AS currencyCode, SUM($AMOUNT) AS amount
+        SELECT o.categoryId AS categoryId, $CODE AS currencyCode, SUM($AMOUNT) AS amount, COUNT(*) AS count
         FROM operations o
         JOIN accounts a ON a.id = COALESCE(o.expenseAccountId, o.incomeAccountId)
         JOIN currencies c ON c.id = a.currencyId
