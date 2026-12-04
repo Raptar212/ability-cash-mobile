@@ -1,16 +1,12 @@
 package app.cashbook.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -20,6 +16,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -29,7 +29,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -44,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,11 +65,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** Шаг меню статьи: список действий, переименование, иконка, новая подстатья. */
-private enum class CategoryStep { MENU, RENAME, ICON, SUB }
-
 /**
- * Меню → «Статьи»: дерево статей вида [initialKind]. Тап — меню статьи ([CategoryActions]).
+ * Меню → «Статьи»: дерево статей вида [initialKind]. Тап — форма статьи ([CategoryEditScreen]).
  * Дерево на ПК (AbilityCash) правится отдельно: перенос операций ручной.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -74,10 +74,16 @@ private enum class CategoryStep { MENU, RENAME, ICON, SUB }
 fun CategoriesScreen(dao: CashDao, initialKind: CategoryKind, onBack: () -> Unit) {
     val all by remember { dao.allCategories() }.collectAsState(initial = null)
     var kind by rememberSaveable { mutableStateOf(initialKind) }
-    var chosen by remember { mutableStateOf<Category?>(null) } // меню действий
+    var editId by rememberSaveable { mutableStateOf<Long?>(null) } // открытая форма статьи
     var adding by remember { mutableStateOf(false) } // новая верхняя статья
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    editId?.let { id ->
+        BackHandler { editId = null }
+        CategoryEditScreen(dao, id, onDone = { editId = null })
+        return
+    }
 
     fun run(block: suspend () -> Unit) = scope.launch {
         try {
@@ -121,22 +127,12 @@ fun CategoriesScreen(dao: CashDao, initialKind: CategoryKind, onBack: () -> Unit
                         },
                         // Иконка — у верхней статьи (её кружок на главном); подстатьи без неё.
                         leadingContent = categoryIcon(c.icon)?.takeIf { depth == 0 }?.let { { Icon(it, null) } },
-                        modifier = Modifier.clickable { chosen = c }.padding(start = (depth * 24).dp),
+                        modifier = Modifier.clickable { editId = c.id }.padding(start = (depth * 24).dp),
                     )
                     HorizontalDivider()
                 }
             }
         }
-    }
-
-    chosen?.let { c ->
-        CategoryActions(
-            dao,
-            c,
-            onClose = { chosen = null },
-            run = { run(it) },
-            onMessage = { message = it },
-        )
     }
 
     if (adding) {
@@ -148,96 +144,185 @@ fun CategoriesScreen(dao: CashDao, initialKind: CategoryKind, onBack: () -> Unit
 }
 
 /**
- * Меню статьи [c]: переименовать, иконка (у верхней), подстатья, удалить. Открывается из «Статей»
- * и карандашом в ленте статьи. Записи — через [run] вызывающего: его scope живёт дольше диалога.
- * Удаляется только статья без операций (вместе с подстатьями) — иначе [onMessage] с причиной;
- * удалена — [onDeleted].
+ * Форма статьи [categoryId], как форма счёта: название, комментарий, иконка (у верхней статьи —
+ * её кружок на главном), «Сохранить»; подстатьи и «Добавить подстатью»; «Удалить» с подтверждением.
+ * Удаляется только статья без операций (вместе с подстатьями) — иначе пропали бы суммы.
+ * Закрывается [onDone]; после удаления — [onDeleted] (по умолчанию тот же [onDone]).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CategoryActions(
-    dao: CashDao,
-    c: Category,
-    onClose: () -> Unit,
-    run: (suspend () -> Unit) -> Unit,
-    onMessage: (String?) -> Unit,
-    onDeleted: () -> Unit = {},
-) {
-    var step by remember(c.id) { mutableStateOf(CategoryStep.MENU) }
-    when (step) {
-        CategoryStep.MENU -> AlertDialog(
-            onDismissRequest = onClose,
-            title = { Text(c.name) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { step = CategoryStep.RENAME }, Modifier.fillMaxWidth()) { Text("Переименовать") }
-                    if (c.parentId == null) {
-                        OutlinedButton(onClick = { step = CategoryStep.ICON }, Modifier.fillMaxWidth()) { Text("Иконка") }
-                    }
-                    OutlinedButton(onClick = { step = CategoryStep.SUB }, Modifier.fillMaxWidth()) { Text("Добавить подстатью") }
-                    OutlinedButton(
-                        onClick = {
-                            onClose()
-                            run {
-                                val all = dao.allCategories().first()
-                                val ids = listOf(c.id) + descendants(all, c.id).map { it.first.id }
-                                val used = dao.countOperations(ids)
-                                if (used > 0) {
-                                    onMessage("«${c.name}» не удалена: в ней и подстатьях операций — $used")
-                                } else {
-                                    dao.deleteCategories(ids)
-                                    onMessage(null)
-                                    onDeleted()
-                                }
-                            }
-                        },
-                        Modifier.fillMaxWidth(),
-                    ) { Text("Удалить") }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = onClose) { Text("Закрыть") } },
-        )
-        // Выбор иконки: кружки цвета вида, как на главном; тап — сохранить сразу.
-        CategoryStep.ICON -> {
-            val color = if (c.kind == CategoryKind.EXPENSE) ExpenseColor else IncomeColor
-            fun save(slug: String?) {
-                onClose()
-                run { dao.setCategoryIcon(c.id, slug) }
+fun CategoryEditScreen(dao: CashDao, categoryId: Long, onDone: () -> Unit, onDeleted: () -> Unit = onDone) {
+    val all by remember { dao.allCategories() }.collectAsState(initial = null)
+    // Ввод — rememberSaveable: переживает поворот; заполняется из БД один раз.
+    var loaded by rememberSaveable { mutableStateOf(false) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var comment by rememberSaveable { mutableStateOf("") }
+    var icon by rememberSaveable { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var addingSub by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val c = all?.firstOrNull { it.id == categoryId }
+
+    LaunchedEffect(c != null) {
+        if (c != null && !loaded) {
+            name = c.name
+            comment = c.comment
+            icon = c.icon
+            loaded = true
+        }
+    }
+
+    /** Запись в БД; [then] — после успеха. Ошибка — текстом на форме, кнопки снова доступны. */
+    fun write(block: suspend () -> Unit, then: () -> Unit = {}) {
+        if (saving) return // повторный клик в том же кадре — без дубля
+        saving = true
+        scope.launch {
+            try {
+                block()
+                error = null
+                then()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = "Не удалось: ${e.message}"
+            } finally {
+                saving = false
             }
-            AlertDialog(
-                onDismissRequest = onClose,
-                title = { Text("Иконка: ${c.name}") },
-                text = {
-                    LazyVerticalGrid(GridCells.Adaptive(56.dp), Modifier.heightIn(max = 360.dp)) {
-                        gridItems(CATEGORY_ICON_PATHS.keys.toList()) { slug ->
-                            val selected = slug == c.icon
-                            Box(
-                                // wrapContentSize: ячейка сетки шире 48dp — кружок не растягивается в «таблетку».
-                                Modifier.padding(4.dp).wrapContentSize().size(48.dp)
-                                    .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
-                                    .clip(CircleShape).background(color)
-                                    // Переключатель: TalkBack говорит название, «выбрано» и что это выбор.
-                                    .selectable(selected, role = Role.RadioButton) { save(slug) }
-                                    .semantics { contentDescription = CATEGORY_ICON_NAMES[slug] ?: slug },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                categoryIcon(slug)?.let { Icon(it, null, tint = onCircle(color), modifier = Modifier.size(26.dp)) }
-                            }
-                        }
+        }
+    }
+
+    fun save(c: Category) =
+        write({ dao.updateCategory(c.copy(name = name.trim(), comment = comment.trim(), icon = icon)) }, onDone)
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+                title = { Text("Статья") },
+                // ✓ в шапке: кнопка внизу — после сетки иконок, до неё долго листать.
+                actions = {
+                    if (c != null && loaded) {
+                        IconButton(onClick = { save(c) }, enabled = !saving && name.isNotBlank()) { Icon(Icons.Filled.Check, "Сохранить") }
                     }
                 },
-                confirmButton = { if (c.icon != null) TextButton(onClick = { save(null) }) { Text("Без иконки") } },
-                dismissButton = { TextButton(onClick = onClose) { Text("Отмена") } },
             )
+        },
+    ) { padding ->
+        if (all == null) return@Scaffold
+        if (c == null) { // удалена (здесь или на другом экране) — формы нет
+            LaunchedEffect(Unit) { onDeleted() }
+            return@Scaffold
         }
-        CategoryStep.RENAME -> NameDialog("Переименовать", c.name, onDismiss = onClose) { n ->
-            onClose()
-            run { dao.updateCategory(c.copy(name = n)) }
+        if (!loaded) return@Scaffold
+        val subs = descendants(all.orEmpty(), c.id)
+        Column(
+            Modifier.padding(padding).imePadding().padding(16.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                if (c.kind == CategoryKind.EXPENSE) "Расход" else "Доход",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Название") },
+                isError = name.isBlank(),
+                supportingText = if (name.isBlank()) { { Text("Название не может быть пустым") } } else null,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = comment,
+                onValueChange = { comment = it },
+                label = { Text("Комментарий") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (c.parentId == null) {
+                Text("Иконка", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    "Тап по выбранной — без иконки, на кружке инициалы",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val color = if (c.kind == CategoryKind.EXPENSE) ExpenseColor else IncomeColor
+                for (row in CATEGORY_ICON_PATHS.keys.toList().chunked(6)) {
+                    // Шесть кружков на всю ширину, как цвета счёта; неполный ряд — слева.
+                    Row(Modifier.fillMaxWidth()) {
+                        for (slug in row) {
+                            val selected = slug == icon
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                Box(
+                                    Modifier.size(48.dp)
+                                        .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                                        .clip(CircleShape).background(color)
+                                        // Переключатель: TalkBack говорит название, «выбрано» и что это выбор.
+                                        .selectable(selected, role = Role.RadioButton) { icon = if (selected) null else slug }
+                                        .semantics { contentDescription = CATEGORY_ICON_NAMES[slug] ?: slug },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    categoryIcon(slug)?.let { Icon(it, null, tint = onCircle(color), modifier = Modifier.size(26.dp)) }
+                                }
+                            }
+                        }
+                        repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+            Button(
+                onClick = { save(c) },
+                enabled = !saving && name.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Сохранить") }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (subs.isNotEmpty()) {
+                Text("Подстатьи", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    subs.joinToString("\n") { (s, depth) -> "  ".repeat(depth) + "› " + s.name },
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+            OutlinedButton(onClick = { addingSub = true }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                Text("Добавить подстатью")
+            }
+            OutlinedButton(onClick = { confirmDelete = true }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                Text("Удалить")
+            }
         }
-        CategoryStep.SUB -> NameDialog("Подстатья в «${c.name}»", "", onDismiss = onClose) { n ->
-            onClose()
-            run { dao.insertCategory(Category(name = n, parentId = c.id, kind = c.kind)) }
+    }
+
+    if (addingSub && c != null) {
+        NameDialog("Подстатья в «${c.name}»", "", onDismiss = { addingSub = false }) { n ->
+            addingSub = false
+            write({ dao.insertCategory(Category(name = n, parentId = c.id, kind = c.kind)) })
         }
+    }
+
+    if (confirmDelete && c != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Удалить «${c.name}»?") },
+            text = { Text("Удаляется вместе с подстатьями. Статью с операциями не удалить — суммы пропали бы.") },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Отмена") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    // Успех закрывает форму сам: статья пропадает из allCategories → onDeleted.
+                    write({
+                        val ids = listOf(c.id) + descendants(dao.allCategories().first(), c.id).map { it.first.id }
+                        val used = dao.countOperations(ids)
+                        if (used > 0) {
+                            throw IllegalStateException("в ней и подстатьях операций — $used")
+                        }
+                        dao.deleteCategories(ids)
+                    })
+                }) { Text("Удалить") }
+            },
+        )
     }
 }
 
