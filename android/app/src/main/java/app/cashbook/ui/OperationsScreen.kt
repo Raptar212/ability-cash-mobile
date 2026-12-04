@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -89,7 +90,8 @@ sealed interface OpsFilter {
 /**
  * Лента операций месяца [month] по дням; нажатие на строку — [onOpen] с id операции.
  * [onBack] null — корень вкладки «История», без стрелки «Назад».
- * [filter] не All — в заголовке имя счёта/статьи, месяц строкой ниже; [onAdd]/[onEdit] — «+» и «✎» справа.
+ * [filter] не All — в заголовке имя счёта/статьи, месяц строкой ниже; [onAdd]/[onEdit] — «+» и «✎» справа,
+ * [onTransfer] — кнопка «Перевод на другой счёт» под месяцем.
  * Поиск (только при All): [search] — строка запроса, null — поиск закрыт; пока она не пуста, показаны
  * совпадения по всем месяцам. [onSearch] открывает («») и закрывает (null) поиск и меняет строку.
  */
@@ -203,11 +205,17 @@ fun OperationsScreen(
                             }
                         }
                         onEdit?.let { IconButton(onClick = it) { Icon(Icons.Filled.Edit, "Изменить") } }
-                        onTransfer?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Перевод на другой счёт") } }
                         onAdd?.let { IconButton(onClick = it) { Icon(Icons.Filled.Add, "Добавить операцию") } }
                     },
                 )
                 if (filter !is OpsFilter.Day && !searching) MonthSwitcher(month, onChange = ::go, pickable = true)
+                // Перевод с этого счёта — заметной кнопкой с подписью, а не значком в заголовке.
+                onTransfer?.let {
+                    FilledTonalButton(onClick = it, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(18.dp))
+                        Text("Перевод на другой счёт", Modifier.padding(start = 8.dp))
+                    }
+                }
                 if (totals.isNotEmpty()) {
                     Surface(tonalElevation = 1.dp) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
