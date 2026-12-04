@@ -13,6 +13,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -42,6 +47,8 @@ import app.cashbook.data.Operation
 import app.cashbook.reminder.Reminder
 import app.cashbook.ui.AccountEditScreen
 import app.cashbook.ui.AppTheme
+import app.cashbook.ui.BottomBar
+import app.cashbook.ui.Tab
 import app.cashbook.ui.AppearanceScreen
 import app.cashbook.ui.ReminderScreen
 import app.cashbook.data.CategoryKind
@@ -82,6 +89,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
+import androidx.compose.ui.unit.dp
 
 /** Что вернёт «Отменить» в снекбаре: убрать только что добавленную операцию или вернуть удалённую. */
 private sealed interface Undo {
@@ -161,7 +169,7 @@ class MainActivity : ComponentActivity() {
                 var editCategory by rememberSaveable { mutableStateOf<Long?>(null) } // форма статьи (✎ в её ленте)
                 var archive by rememberSaveable { mutableStateOf(false) }
                 var updatesScreen by rememberSaveable { mutableStateOf(false) }
-                // Настройки (☰) — отдельный экран; пункты открываются поверх, «Назад» возвращает в настройки.
+                // Настройки — вкладка; пункты открываются поверх, «Назад» возвращает в настройки.
                 var settings by rememberSaveable { mutableStateOf(false) }
                 var section by rememberSaveable { mutableStateOf<String?>(null) } // раздел настроек
                 var accountOrder by rememberSaveable { mutableStateOf(false) }
@@ -304,275 +312,307 @@ class MainActivity : ComponentActivity() {
                 }
                 LaunchedEffect(Unit) { checkUpdates(manual = false) } // не чаще раза в день — решает Updates
 
-                when {
-                    restoring -> {
-                        // Экраны с базой ушли из композиции — их запросы остановлены; меняем файл.
-                        // Флаг не сбрасываем до пересоздания: старые экраны со старым dao не
-                        // всплывают. В новой Activity restore() найдёт, что файла уже нет, и
-                        // вернёт false — тогда показываем главный экран.
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Восстанавливаю копию…") }
-                        LaunchedEffect(Unit) {
-                            // null — файла импорта нет (восстановление уже прошло): просто вернуться.
-                            val outcome: String? = try {
-                                val done = withContext(Dispatchers.IO) { Backup.restore(this@MainActivity, importFile) }
-                                if (done) "Данные восстановлены из копии" else null
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                // move — последний шаг: при любой ошибке рабочая база не изменена.
-                                withContext(Dispatchers.IO) { Backup.discard(importFile) }
-                                "Не удалось восстановить: ${e.message}. Данные на телефоне не изменены"
-                            }
-                            if (outcome != null) {
-                                toast(outcome)
-                                recreate() // база могла быть закрыта — экраны откроют её заново
-                            } else {
-                                restoring = false
-                            }
-                        }
-                    }
-                    quickAdd != null -> {
-                        BackHandler { quickAdd = null }
-                        QuickExpenseScreen(
-                            dao,
-                            quickAdd!!,
-                            onPick = { account, category ->
-                                drop = encodeDrop(Node(NodeKind.ACCOUNT, account), Node(NodeKind.EXPENSE, category))
-                                quickAdd = null
-                            },
-                            onBack = { quickAdd = null },
-                        )
-                    }
-                    transferFrom != null -> {
-                        val fromId = transferFrom!!
-                        BackHandler { transferFrom = null }
-                        TransferTargetScreen(
-                            dao,
-                            fromId,
-                            onPick = { to ->
-                                drop = encodeDrop(Node(NodeKind.ACCOUNT, fromId), Node(NodeKind.ACCOUNT, to))
-                                transferFrom = null
-                            },
-                            onBack = { transferFrom = null },
-                        )
-                    }
-                    categoriesKind != null -> {
-                        BackHandler { categoriesKind = null }
-                        CategoriesScreen(dao, categoriesKind!!, onBack = { categoriesKind = null })
-                    }
-                    archive -> {
-                        BackHandler { archive = false }
-                        ArchivedAccountsScreen(dao, onBack = { archive = false })
-                    }
-                    updatesScreen -> {
-                        BackHandler { updatesScreen = false }
-                        UpdatesScreen(checking, onCheck = { checkUpdates(manual = true) }, onBack = { updatesScreen = false })
-                    }
-                    accountOrder -> {
-                        BackHandler { accountOrder = false }
-                        AccountOrderScreen(dao, onBack = { accountOrder = false })
-                    }
-                    widgetSettings -> {
-                        BackHandler { widgetSettings = false }
-                        WidgetSettingsScreen(dao, onBack = { widgetSettings = false })
-                    }
-                    accountId != null -> {
-                        BackHandler { editing = null }
-                        AccountEditScreen(dao, accountId, onDone = { editing = null })
-                    }
-                    editCategory != null -> {
-                        BackHandler { editCategory = null }
-                        CategoryEditScreen(
-                            dao,
-                            editCategory!!,
-                            onDone = { editCategory = null },
-                            // Удалена — её лента пуста и не нужна: назад на главный.
-                            onDeleted = {
-                                editCategory = null
-                                listCategory = null
-                                listMonth = null
-                            },
-                        )
-                    }
-                    operation != null -> {
-                        BackHandler { drop = null }
-                        val (from, to) = decodeDrop(operation)
-                        OperationScreen(dao, from, to, onDone = { drop = null }, onSaved = { id, text -> saved(from, to, id, text) })
-                    }
-                    repeatOp != null -> {
-                        BackHandler { repeatOp = null }
-                        RepeatOperationScreen(dao, repeatOp!!, onDone = { repeatOp = null }, onSaved = { id, text, from, to -> saved(from, to, id, text) })
-                    }
-                    opId != null -> {
-                        BackHandler { editOp = null }
-                        EditOperationScreen(
-                            dao,
-                            opId,
-                            onDone = { editOp = null },
-                            onRepeat = { op ->
-                                scope.launch {
-                                    // Новый ввод — только по активным счетам.
-                                    val archived = dao.archivedAccounts().first().map { it.id }.toSet()
-                                    if (usesAccount(op, archived)) {
-                                        toast("Счёт операции в архиве — повторить нельзя")
-                                    } else {
-                                        editOp = null
-                                        repeatOp = op.id
-                                    }
-                                }
-                            },
-                            onDeleted = { op, text -> undo = Undo.Deleted(op, "Удалено: $text") },
-                        )
-                    }
-                    charts -> {
-                        BackHandler { charts = false }
-                        ChartsScreen(dao, onBack = { charts = false })
-                    }
-                    month != null -> {
-                        fun close() {
-                            search = null
-                            listMonth = null
-                            listAccount = null
-                            listCategory = null
-                            listDay = null
-                        }
-                        BackHandler { if (search != null) search = null else close() }
-                        val acc = listAccount
-                        val cat = listCategory
-                        val day = listDay
-                        OperationsScreen(
-                            dao,
-                            YearMonth.parse(month),
-                            listState,
-                            onMonth = { listMonth = it.toString() },
-                            onOpen = { editOp = it },
-                            onBack = { close() },
-                            filter = when {
-                                acc != null -> OpsFilter.Account(acc)
-                                cat != null -> OpsFilter.Category(cat)
-                                day != null -> OpsFilter.Day(day)
-                                else -> OpsFilter.All
-                            },
-                            // «+» на счёте — выбор статьи расхода, как с виджета.
-                            onAdd = when {
-                                acc != null -> { { quickAdd = acc } }
-                                // На статье — операция со счётом последней такой (нет — первый счёт); доход — на счёт.
-                                cat != null -> { {
-                                    scope.launch {
-                                        val income = dao.allCategories().first().firstOrNull { it.id == cat }?.kind == CategoryKind.INCOME
-                                        val account = dao.lastAccount(!income) ?: dao.balances().first().firstOrNull()?.accountId
-                                        if (account != null) {
-                                            drop = if (income) {
-                                                encodeDrop(Node(NodeKind.INCOME, cat), Node(NodeKind.ACCOUNT, account))
-                                            } else {
-                                                encodeDrop(Node(NodeKind.ACCOUNT, account), Node(NodeKind.EXPENSE, cat))
-                                            }
-                                        }
-                                    }
-                                } }
-                                else -> null
-                            },
-                            // ✎ на счёте — форма счёта, на статье — форма статьи.
-                            onEdit = acc?.let { { editing = it } } ?: cat?.let { { editCategory = it } },
-                            onTransfer = acc?.let { { transferFrom = it } },
-                            search = search,
-                            onSearch = { search = it },
-                        )
-                    }
-                    settings -> {
-                        // Раздел открыт поверх списка разделов: «Назад» — в список, оттуда — на главный.
-                        BackHandler { if (section != null) section = null else settings = false }
-                        val back = { section = null }
-                        when (section) {
-                            "appearance" -> AppearanceScreen(
-                                theme,
-                                onTheme = {
-                                    theme = it
-                                    AppTheme.save(this, it)
-                                },
-                                onWidget = { widgetSettings = true },
-                                onBack = back,
-                            )
-                            "reminder" -> ReminderScreen(onBack = back)
-                            "accounting" -> SettingsScreen(
-                                "Учёт",
-                                listOf(
-                                    SettingsItem("Статьи") { categoriesKind = CategoryKind.EXPENSE },
-                                    SettingsItem("Порядок счетов") { accountOrder = true },
-                                    SettingsItem("Архив счетов") { archive = true },
-                                ),
-                                onBack = back,
-                            )
-                            "data" -> SettingsScreen(
-                                "Данные",
-                                listOfNotNull(
-                                    // Свой выбор файла — не уход из приложения: обновление не ставится поверх него.
-                                    SettingsItem("Экспорт копии базы") {
-                                        SelfUpdate.ownActivity = true
-                                        exporter.launch("cashbook-${LocalDate.now()}.db")
-                                    },
-                                    SettingsItem("Импорт копии базы") {
-                                        SelfUpdate.ownActivity = true
-                                        importer.launch(arrayOf("*/*"))
-                                    },
-                                    SettingsItem("Автокопия", (autoTick + resumes.value).let { AutoBackup.status(this) }) {
-                                        autoDialog = true // и первый выбор папки — с предупреждением
-                                    },
-                                    if (CoinKeeperCsv.ENABLED) SettingsItem("Экспорт CSV (CoinKeeper)") {
-                                        SelfUpdate.ownActivity = true
-                                        csvExporter.launch("coinkeeper-${LocalDate.now()}.csv")
-                                    } else null,
-                                ),
-                                onBack = back,
-                            )
-                            else -> SettingsScreen(
-                                "Настройки",
-                                listOf(
-                                    SettingsItem("Графики", "Расходы и доходы по статьям и месяцам") { charts = true },
-                                    SettingsItem("Внешний вид", "Тема: ${theme.title.lowercase()}, виджет") { section = "appearance" },
-                                    SettingsItem("Учёт", "Статьи, порядок и архив счетов") { section = "accounting" },
-                                    SettingsItem(
-                                        "Напоминание",
-                                        Reminder.time(this).takeIf { Reminder.enabled(this) && Reminder.permitted(this) }
-                                            ?.let { "Каждый день в %02d:%02d".format(it.hour, it.minute) } ?: "Выключено",
-                                    ) { section = "reminder" },
-                                    SettingsItem("Данные", if (CoinKeeperCsv.ENABLED) "Копия базы, экспорт CSV" else "Копия базы") { section = "data" },
-                                    SettingsItem("Обновления", "Версия ${Updates.current(this)}") { updatesScreen = true },
-                                ),
-                                onBack = { settings = false },
-                            )
-                        }
-                    }
-                    else -> HomeScreen(
-                        dao,
-                        onAccount = {
-                            listAccount = it
-                            listMonth = YearMonth.now().toString()
-                            listState.requestScrollToItem(0)
-                        },
-                        onCategoryFeed = {
-                            listCategory = it
-                            listMonth = YearMonth.now().toString()
-                            listState.requestScrollToItem(0)
-                        },
-                        onNewAccount = { editing = 0L },
-                        onDrop = { from, to -> drop = encodeDrop(from, to) },
-                        onSettings = { settings = true },
-                        onOperations = {
-                            listMonth = YearMonth.now().toString()
-                            listState.requestScrollToItem(0) // с главного — сверху; из правки — на прежнее место
-                        },
-                        onToday = { day ->
-                            listDay = day
-                            listMonth = YearMonth.from(LocalDate.ofEpochDay(day)).toString()
-                            listState.requestScrollToItem(0)
-                        },
-                        pulse = pulse,
-                        onPulsed = { pulse = emptySet() },
-                    )
+                // Нижняя панель — только на корне вкладки; подэкраны (лента счёта, формы, разделы настроек) — без неё.
+                val overlay = restoring || quickAdd != null || transferFrom != null || categoriesKind != null || archive ||
+                    updatesScreen || accountOrder || widgetSettings || accountId != null || editCategory != null ||
+                    operation != null || repeatOp != null || opId != null
+                val allOps = listAccount == null && listCategory == null && listDay == null
+                val tab = when {
+                    overlay -> null
+                    charts -> Tab.ANALYTICS
+                    month != null -> if (allOps) Tab.HISTORY else null
+                    settings -> if (section == null) Tab.SETTINGS else null
+                    else -> Tab.HOME
                 }
 
-                Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
+                fun go(to: Tab) {
+                    charts = to == Tab.ANALYTICS
+                    settings = to == Tab.SETTINGS
+                    section = null
+                    search = null
+                    listAccount = null
+                    listCategory = null
+                    listDay = null
+                    listMonth = if (to == Tab.HISTORY) YearMonth.now().toString() else null
+                    if (to == Tab.HISTORY) listState.requestScrollToItem(0)
+                }
+
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).then(if (tab != null) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier)) {
+                        when {
+                            restoring -> {
+                                // Экраны с базой ушли из композиции — их запросы остановлены; меняем файл.
+                                // Флаг не сбрасываем до пересоздания: старые экраны со старым dao не
+                                // всплывают. В новой Activity restore() найдёт, что файла уже нет, и
+                                // вернёт false — тогда показываем главный экран.
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Восстанавливаю копию…") }
+                                LaunchedEffect(Unit) {
+                                    // null — файла импорта нет (восстановление уже прошло): просто вернуться.
+                                    val outcome: String? = try {
+                                        val done = withContext(Dispatchers.IO) { Backup.restore(this@MainActivity, importFile) }
+                                        if (done) "Данные восстановлены из копии" else null
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        // move — последний шаг: при любой ошибке рабочая база не изменена.
+                                        withContext(Dispatchers.IO) { Backup.discard(importFile) }
+                                        "Не удалось восстановить: ${e.message}. Данные на телефоне не изменены"
+                                    }
+                                    if (outcome != null) {
+                                        toast(outcome)
+                                        recreate() // база могла быть закрыта — экраны откроют её заново
+                                    } else {
+                                        restoring = false
+                                    }
+                                }
+                            }
+                            quickAdd != null -> {
+                                BackHandler { quickAdd = null }
+                                QuickExpenseScreen(
+                                    dao,
+                                    quickAdd!!,
+                                    onPick = { account, category ->
+                                        drop = encodeDrop(Node(NodeKind.ACCOUNT, account), Node(NodeKind.EXPENSE, category))
+                                        quickAdd = null
+                                    },
+                                    onBack = { quickAdd = null },
+                                )
+                            }
+                            transferFrom != null -> {
+                                val fromId = transferFrom!!
+                                BackHandler { transferFrom = null }
+                                TransferTargetScreen(
+                                    dao,
+                                    fromId,
+                                    onPick = { to ->
+                                        drop = encodeDrop(Node(NodeKind.ACCOUNT, fromId), Node(NodeKind.ACCOUNT, to))
+                                        transferFrom = null
+                                    },
+                                    onBack = { transferFrom = null },
+                                )
+                            }
+                            categoriesKind != null -> {
+                                BackHandler { categoriesKind = null }
+                                CategoriesScreen(dao, categoriesKind!!, onBack = { categoriesKind = null })
+                            }
+                            archive -> {
+                                BackHandler { archive = false }
+                                ArchivedAccountsScreen(dao, onBack = { archive = false })
+                            }
+                            updatesScreen -> {
+                                BackHandler { updatesScreen = false }
+                                UpdatesScreen(checking, onCheck = { checkUpdates(manual = true) }, onBack = { updatesScreen = false })
+                            }
+                            accountOrder -> {
+                                BackHandler { accountOrder = false }
+                                AccountOrderScreen(dao, onBack = { accountOrder = false })
+                            }
+                            widgetSettings -> {
+                                BackHandler { widgetSettings = false }
+                                WidgetSettingsScreen(dao, onBack = { widgetSettings = false })
+                            }
+                            accountId != null -> {
+                                BackHandler { editing = null }
+                                AccountEditScreen(dao, accountId, onDone = { editing = null })
+                            }
+                            editCategory != null -> {
+                                BackHandler { editCategory = null }
+                                CategoryEditScreen(
+                                    dao,
+                                    editCategory!!,
+                                    onDone = { editCategory = null },
+                                    // Удалена — её лента пуста и не нужна: назад на главный.
+                                    onDeleted = {
+                                        editCategory = null
+                                        listCategory = null
+                                        listMonth = null
+                                    },
+                                )
+                            }
+                            operation != null -> {
+                                BackHandler { drop = null }
+                                val (from, to) = decodeDrop(operation)
+                                OperationScreen(dao, from, to, onDone = { drop = null }, onSaved = { id, text -> saved(from, to, id, text) })
+                            }
+                            repeatOp != null -> {
+                                BackHandler { repeatOp = null }
+                                RepeatOperationScreen(dao, repeatOp!!, onDone = { repeatOp = null }, onSaved = { id, text, from, to -> saved(from, to, id, text) })
+                            }
+                            opId != null -> {
+                                BackHandler { editOp = null }
+                                EditOperationScreen(
+                                    dao,
+                                    opId,
+                                    onDone = { editOp = null },
+                                    onRepeat = { op ->
+                                        scope.launch {
+                                            // Новый ввод — только по активным счетам.
+                                            val archived = dao.archivedAccounts().first().map { it.id }.toSet()
+                                            if (usesAccount(op, archived)) {
+                                                toast("Счёт операции в архиве — повторить нельзя")
+                                            } else {
+                                                editOp = null
+                                                repeatOp = op.id
+                                            }
+                                        }
+                                    },
+                                    onDeleted = { op, text -> undo = Undo.Deleted(op, "Удалено: $text") },
+                                )
+                            }
+                            charts -> {
+                                BackHandler { charts = false }
+                                ChartsScreen(dao)
+                            }
+                            month != null -> {
+                                fun close() {
+                                    search = null
+                                    listMonth = null
+                                    listAccount = null
+                                    listCategory = null
+                                    listDay = null
+                                }
+                                BackHandler { if (search != null) search = null else close() }
+                                val acc = listAccount
+                                val cat = listCategory
+                                val day = listDay
+                                OperationsScreen(
+                                    dao,
+                                    YearMonth.parse(month),
+                                    listState,
+                                    onMonth = { listMonth = it.toString() },
+                                    onOpen = { editOp = it },
+                                    onBack = if (allOps) null else ({ close() }),
+                                    filter = when {
+                                        acc != null -> OpsFilter.Account(acc)
+                                        cat != null -> OpsFilter.Category(cat)
+                                        day != null -> OpsFilter.Day(day)
+                                        else -> OpsFilter.All
+                                    },
+                                    // «+» на счёте — выбор статьи расхода, как с виджета.
+                                    onAdd = when {
+                                        acc != null -> { { quickAdd = acc } }
+                                        // На статье — операция со счётом последней такой (нет — первый счёт); доход — на счёт.
+                                        cat != null -> { {
+                                            scope.launch {
+                                                val income = dao.allCategories().first().firstOrNull { it.id == cat }?.kind == CategoryKind.INCOME
+                                                val account = dao.lastAccount(!income) ?: dao.balances().first().firstOrNull()?.accountId
+                                                if (account != null) {
+                                                    drop = if (income) {
+                                                        encodeDrop(Node(NodeKind.INCOME, cat), Node(NodeKind.ACCOUNT, account))
+                                                    } else {
+                                                        encodeDrop(Node(NodeKind.ACCOUNT, account), Node(NodeKind.EXPENSE, cat))
+                                                    }
+                                                }
+                                            }
+                                        } }
+                                        else -> null
+                                    },
+                                    // ✎ на счёте — форма счёта, на статье — форма статьи.
+                                    onEdit = acc?.let { { editing = it } } ?: cat?.let { { editCategory = it } },
+                                    onTransfer = acc?.let { { transferFrom = it } },
+                                    search = search,
+                                    onSearch = { search = it },
+                                )
+                            }
+                            settings -> {
+                                // Раздел открыт поверх списка разделов: «Назад» — в список, оттуда — на главный.
+                                BackHandler { if (section != null) section = null else settings = false }
+                                val back = { section = null }
+                                when (section) {
+                                    "appearance" -> AppearanceScreen(
+                                        theme,
+                                        onTheme = {
+                                            theme = it
+                                            AppTheme.save(this@MainActivity, it)
+                                        },
+                                        onWidget = { widgetSettings = true },
+                                        onBack = back,
+                                    )
+                                    "reminder" -> ReminderScreen(onBack = back)
+                                    "accounting" -> SettingsScreen(
+                                        "Учёт",
+                                        listOf(
+                                            SettingsItem("Статьи") { categoriesKind = CategoryKind.EXPENSE },
+                                            SettingsItem("Порядок счетов") { accountOrder = true },
+                                            SettingsItem("Архив счетов") { archive = true },
+                                        ),
+                                        onBack = back,
+                                    )
+                                    "data" -> SettingsScreen(
+                                        "Данные",
+                                        listOfNotNull(
+                                            // Свой выбор файла — не уход из приложения: обновление не ставится поверх него.
+                                            SettingsItem("Экспорт копии базы") {
+                                                SelfUpdate.ownActivity = true
+                                                exporter.launch("cashbook-${LocalDate.now()}.db")
+                                            },
+                                            SettingsItem("Импорт копии базы") {
+                                                SelfUpdate.ownActivity = true
+                                                importer.launch(arrayOf("*/*"))
+                                            },
+                                            SettingsItem("Автокопия", (autoTick + resumes.value).let { AutoBackup.status(this@MainActivity) }) {
+                                                autoDialog = true // и первый выбор папки — с предупреждением
+                                            },
+                                            if (CoinKeeperCsv.ENABLED) SettingsItem("Экспорт CSV (CoinKeeper)") {
+                                                SelfUpdate.ownActivity = true
+                                                csvExporter.launch("coinkeeper-${LocalDate.now()}.csv")
+                                            } else null,
+                                        ),
+                                        onBack = back,
+                                    )
+                                    else -> SettingsScreen(
+                                        "Настройки",
+                                        listOf(
+                                            SettingsItem("Внешний вид", "Тема: ${theme.title.lowercase()}, виджет") { section = "appearance" },
+                                            SettingsItem("Учёт", "Статьи, порядок и архив счетов") { section = "accounting" },
+                                            SettingsItem(
+                                                "Напоминание",
+                                                Reminder.time(this@MainActivity).takeIf { Reminder.enabled(this@MainActivity) && Reminder.permitted(this@MainActivity) }
+                                                    ?.let { "Каждый день в %02d:%02d".format(it.hour, it.minute) } ?: "Выключено",
+                                            ) { section = "reminder" },
+                                            SettingsItem("Данные", if (CoinKeeperCsv.ENABLED) "Копия базы, экспорт CSV" else "Копия базы") { section = "data" },
+                                            SettingsItem("Обновления", "Версия ${Updates.current(this@MainActivity)}") { updatesScreen = true },
+                                        ),
+                                        onBack = null,
+                                    )
+                                }
+                            }
+                            else -> HomeScreen(
+                                dao,
+                                onAccount = {
+                                    listAccount = it
+                                    listMonth = YearMonth.now().toString()
+                                    listState.requestScrollToItem(0)
+                                },
+                                onCategoryFeed = {
+                                    listCategory = it
+                                    listMonth = YearMonth.now().toString()
+                                    listState.requestScrollToItem(0)
+                                },
+                                onNewAccount = { editing = 0L },
+                                onDrop = { from, to -> drop = encodeDrop(from, to) },
+                                onOperations = {
+                                    listMonth = YearMonth.now().toString()
+                                    listState.requestScrollToItem(0) // с главного — сверху; из правки — на прежнее место
+                                },
+                                onToday = { day ->
+                                    listDay = day
+                                    listMonth = YearMonth.from(LocalDate.ofEpochDay(day)).toString()
+                                    listState.requestScrollToItem(0)
+                                },
+                                pulse = pulse,
+                                onPulsed = { pulse = emptySet() },
+                            )
+                        }
+                    }
+                    if (tab != null) BottomBar(tab, ::go)
+                }
+
+                // Над нижней панелью, если она есть (80 dp — высота NavigationBar).
+                Box(
+                    Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = if (tab != null) 80.dp else 0.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
                     SnackbarHost(snackbar)
                 }
 
@@ -602,7 +642,7 @@ class MainActivity : ComponentActivity() {
                         text = {
                             Text(
                                 "Чтобы приложение само ставило свои обновления, включите для него «Установку " +
-                                    "неизвестных приложений» (один раз). Потом снова ☰ → «Обновления» → «Проверить сейчас».",
+                                    "неизвестных приложений» (один раз). Потом снова «Настройки» → «Обновления» → «Проверить сейчас».",
                             )
                         },
                         confirmButton = {

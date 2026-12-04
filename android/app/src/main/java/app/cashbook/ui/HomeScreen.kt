@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -144,7 +143,6 @@ fun HomeScreen(
     onCategoryFeed: (Long) -> Unit, // долгий тап по статье — её лента (расход или доход)
     onNewAccount: () -> Unit,
     onDrop: (Node, Node) -> Unit,
-    onSettings: () -> Unit,
     onOperations: () -> Unit,
     onToday: (epochDay: Long) -> Unit,
     pulse: Set<Node> = emptySet(),
@@ -338,9 +336,8 @@ fun HomeScreen(
                 // Баланс и расходы за месяц/день — три равные колонки через разделитель; расходы — входы в ленты.
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().height(IntrinsicSize.Min)
-                        .padding(end = 16.dp, top = 4.dp, bottom = 12.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
                 ) {
-                    IconButton(onClick = onSettings) { Icon(Icons.Filled.Menu, "Настройки") }
                     HeaderValue(
                         "Баланс",
                         multi(balanceByCurrency, precisions, compact = false, sep = "\n"),

@@ -80,6 +80,7 @@ sealed interface OpsFilter {
 
 /**
  * Лента операций месяца [month] по дням; нажатие на строку — [onOpen] с id операции.
+ * [onBack] null — корень вкладки «История», без стрелки «Назад».
  * [filter] не All — в заголовке имя счёта/статьи, месяц строкой ниже; [onAdd]/[onEdit] — «+» и «✎» справа.
  * Поиск (только при All): [search] — строка запроса, null — поиск закрыт; пока она не пуста, показаны
  * совпадения по всем месяцам. [onSearch] открывает («») и закрывает (null) поиск и меняет строку.
@@ -92,7 +93,7 @@ fun OperationsScreen(
     listState: LazyListState,
     onMonth: (YearMonth) -> Unit,
     onOpen: (Long) -> Unit,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     filter: OpsFilter = OpsFilter.All,
     onAdd: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
@@ -180,7 +181,7 @@ fun OperationsScreen(
         topBar = {
             Column {
                 TopAppBar(
-                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+                    navigationIcon = { onBack?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } } },
                     title = {
                         if (search != null && onSearch != null) SearchField(search) { onSearch(it) }
                         else Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)

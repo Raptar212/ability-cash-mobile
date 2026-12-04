@@ -24,13 +24,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -90,7 +86,7 @@ private fun monthTitle(m: YearMonth, pattern: String) =
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun ChartsScreen(dao: CashDao, onBack: () -> Unit) {
+fun ChartsScreen(dao: CashDao) {
     var monthText by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
     var periodName by rememberSaveable { mutableStateOf(Period.MONTH.name) }
     var code by rememberSaveable { mutableStateOf<String?>(null) }
@@ -150,10 +146,7 @@ fun ChartsScreen(dao: CashDao, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             Column {
-                TopAppBar(
-                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
-                    title = { Text("Графики") },
-                )
+                TopAppBar(title = { Text("Аналитика") })
                 when (period) {
                     Period.MONTH -> MonthSwitcher(month, onChange = { show(Period.MONTH, it) })
                     Period.YEAR -> Switcher(

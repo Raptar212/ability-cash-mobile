@@ -83,9 +83,9 @@ fun List<AccountBalance>.inUserOrder(): List<AccountBalance> {
 /** Пункт настроек: название, подпись (что внутри раздела) и действие. */
 class SettingsItem(val title: String, val subtitle: String? = null, val onClick: () -> Unit)
 
-/** Экран-список пунктов: сами настройки (☰) и их разделы. */
+/** Экран-список пунктов: сами настройки (вкладка, [onBack] null — без стрелки) и их разделы. */
 @Composable
-fun SettingsScreen(title: String, items: List<SettingsItem>, onBack: () -> Unit) {
+fun SettingsScreen(title: String, items: List<SettingsItem>, onBack: (() -> Unit)?) {
     SettingsScaffold(title, onBack) {
         LazyColumn(Modifier.fillMaxSize()) {
             items(items) { item ->
@@ -102,11 +102,11 @@ fun SettingsScreen(title: String, items: List<SettingsItem>, onBack: () -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScaffold(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+private fun SettingsScaffold(title: String, onBack: (() -> Unit)?, content: @Composable () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
+                navigationIcon = { onBack?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } } },
                 title = { Text(title) },
             )
         },
