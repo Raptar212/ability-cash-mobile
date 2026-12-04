@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import app.cashbook.data.AppDatabase
 import app.cashbook.data.AutoBackup
 import app.cashbook.data.Backup
+import app.cashbook.data.Category
 import app.cashbook.data.Operation
 import app.cashbook.reminder.Reminder
 import app.cashbook.ui.AccountEditScreen
@@ -48,6 +49,7 @@ import app.cashbook.data.CategoryKind
 import app.cashbook.ui.ArchivedAccountsScreen
 import app.cashbook.ui.CashbookTheme
 import app.cashbook.ui.CategoriesScreen
+import app.cashbook.ui.CategoryActions
 import app.cashbook.ui.ChartsScreen
 import app.cashbook.ui.CoinKeeperCsv
 import app.cashbook.ui.EditOperationScreen
@@ -157,6 +159,7 @@ class MainActivity : ComponentActivity() {
                 var charts by rememberSaveable { mutableStateOf(false) }
                 var widgetSettings by rememberSaveable { mutableStateOf(false) }
                 var categoriesKind by rememberSaveable { mutableStateOf<CategoryKind?>(null) } // экран «Статьи»
+                var categoryMenu by remember { mutableStateOf<Category?>(null) } // ✎ в ленте статьи
                 var archive by rememberSaveable { mutableStateOf(false) }
                 var updatesScreen by rememberSaveable { mutableStateOf(false) }
                 // Настройки (☰) — отдельный экран; пункты открываются поверх, «Назад» возвращает в настройки.
@@ -456,11 +459,38 @@ class MainActivity : ComponentActivity() {
                                 } }
                                 else -> null
                             },
-                            onEdit = acc?.let { { editing = it } },
+                            // ✎ на счёте — форма счёта; на статье — её меню (как в «Статьях»).
+                            onEdit = when {
+                                acc != null -> { { editing = acc } }
+                                cat != null -> { {
+                                    scope.launch { categoryMenu = dao.allCategories().first().firstOrNull { it.id == cat } }
+                                } }
+                                else -> null
+                            },
                             onTransfer = acc?.let { { transferFrom = it } },
                             search = search,
                             onSearch = { search = it },
                         )
+                        categoryMenu?.let { c ->
+                            CategoryActions(
+                                dao,
+                                c,
+                                onClose = { categoryMenu = null },
+                                run = { block ->
+                                    scope.launch {
+                                        try {
+                                            block()
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            toast("Не удалось: ${e.message}")
+                                        }
+                                    }
+                                },
+                                onMessage = { it?.let(::toast) },
+                                onDeleted = { close() },
+                            )
+                        }
                     }
                     settings -> {
                         // Раздел открыт поверх списка разделов: «Назад» — в список, оттуда — на главный.

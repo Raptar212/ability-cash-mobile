@@ -59,17 +59,14 @@ import app.cashbook.data.CashDao
 import app.cashbook.data.Category
 import app.cashbook.data.CategoryKind
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** Что делаем со статьёй в диалоге: новая (верхняя при [parent] = null), подстатья, переименование. */
-private sealed interface CategoryEdit {
-    data class New(val parent: Category?) : CategoryEdit
-    data class Rename(val category: Category) : CategoryEdit
-}
+/** Шаг меню статьи: список действий, переименование, иконка, новая подстатья. */
+private enum class CategoryStep { MENU, RENAME, ICON, SUB }
 
 /**
- * Меню → «Статьи»: дерево статей вида [initialKind]. Тап — переименовать, добавить подстатью,
- * удалить. Удаляется только статья без операций (вместе с подстатьями) — иначе пропали бы суммы.
+ * Меню → «Статьи»: дерево статей вида [initialKind]. Тап — меню статьи ([CategoryActions]).
  * Дерево на ПК (AbilityCash) правится отдельно: перенос операций ручной.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -78,8 +75,7 @@ fun CategoriesScreen(dao: CashDao, initialKind: CategoryKind, onBack: () -> Unit
     val all by remember { dao.allCategories() }.collectAsState(initial = null)
     var kind by rememberSaveable { mutableStateOf(initialKind) }
     var chosen by remember { mutableStateOf<Category?>(null) } // меню действий
-    var edit by remember { mutableStateOf<CategoryEdit?>(null) }
-    var iconFor by remember { mutableStateOf<Category?>(null) } // выбор иконки верхней статьи
+    var adding by remember { mutableStateOf(false) } // новая верхняя статья
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -98,7 +94,7 @@ fun CategoriesScreen(dao: CashDao, initialKind: CategoryKind, onBack: () -> Unit
             TopAppBar(
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
                 title = { Text("Статьи") },
-                actions = { IconButton(onClick = { edit = CategoryEdit.New(null) }) { Icon(Icons.Filled.Add, "Новая статья") } },
+                actions = { IconButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, "Новая статья") } },
             )
         },
     ) { padding ->
@@ -134,27 +130,63 @@ fun CategoriesScreen(dao: CashDao, initialKind: CategoryKind, onBack: () -> Unit
     }
 
     chosen?.let { c ->
-        AlertDialog(
-            onDismissRequest = { chosen = null },
+        CategoryActions(
+            dao,
+            c,
+            onClose = { chosen = null },
+            run = { run(it) },
+            onMessage = { message = it },
+        )
+    }
+
+    if (adding) {
+        NameDialog("Новая статья", "", onDismiss = { adding = false }) { n ->
+            adding = false
+            run { dao.insertCategory(Category(name = n, parentId = null, kind = kind)) }
+        }
+    }
+}
+
+/**
+ * Меню статьи [c]: переименовать, иконка (у верхней), подстатья, удалить. Открывается из «Статей»
+ * и карандашом в ленте статьи. Записи — через [run] вызывающего: его scope живёт дольше диалога.
+ * Удаляется только статья без операций (вместе с подстатьями) — иначе [onMessage] с причиной;
+ * удалена — [onDeleted].
+ */
+@Composable
+fun CategoryActions(
+    dao: CashDao,
+    c: Category,
+    onClose: () -> Unit,
+    run: (suspend () -> Unit) -> Unit,
+    onMessage: (String?) -> Unit,
+    onDeleted: () -> Unit = {},
+) {
+    var step by remember(c.id) { mutableStateOf(CategoryStep.MENU) }
+    when (step) {
+        CategoryStep.MENU -> AlertDialog(
+            onDismissRequest = onClose,
             title = { Text(c.name) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { chosen = null; edit = CategoryEdit.Rename(c) }, Modifier.fillMaxWidth()) { Text("Переименовать") }
+                    OutlinedButton(onClick = { step = CategoryStep.RENAME }, Modifier.fillMaxWidth()) { Text("Переименовать") }
                     if (c.parentId == null) {
-                        OutlinedButton(onClick = { chosen = null; iconFor = c }, Modifier.fillMaxWidth()) { Text("Иконка") }
+                        OutlinedButton(onClick = { step = CategoryStep.ICON }, Modifier.fillMaxWidth()) { Text("Иконка") }
                     }
-                    OutlinedButton(onClick = { chosen = null; edit = CategoryEdit.New(c) }, Modifier.fillMaxWidth()) { Text("Добавить подстатью") }
+                    OutlinedButton(onClick = { step = CategoryStep.SUB }, Modifier.fillMaxWidth()) { Text("Добавить подстатью") }
                     OutlinedButton(
                         onClick = {
-                            chosen = null
+                            onClose()
                             run {
-                                val ids = listOf(c.id) + descendants(all.orEmpty(), c.id).map { it.first.id }
+                                val all = dao.allCategories().first()
+                                val ids = listOf(c.id) + descendants(all, c.id).map { it.first.id }
                                 val used = dao.countOperations(ids)
                                 if (used > 0) {
-                                    message = "«${c.name}» не удалена: в ней и подстатьях операций — $used"
+                                    onMessage("«${c.name}» не удалена: в ней и подстатьях операций — $used")
                                 } else {
                                     dao.deleteCategories(ids)
-                                    message = null
+                                    onMessage(null)
+                                    onDeleted()
                                 }
                             }
                         },
@@ -163,57 +195,48 @@ fun CategoriesScreen(dao: CashDao, initialKind: CategoryKind, onBack: () -> Unit
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { chosen = null }) { Text("Закрыть") } },
+            dismissButton = { TextButton(onClick = onClose) { Text("Закрыть") } },
         )
-    }
-
-    // Выбор иконки: кружки цвета вида, как на главном; тап — сохранить сразу.
-    iconFor?.let { c ->
-        val color = if (c.kind == CategoryKind.EXPENSE) ExpenseColor else IncomeColor
-        fun save(slug: String?) {
-            iconFor = null
-            run { dao.setCategoryIcon(c.id, slug) }
-        }
-        AlertDialog(
-            onDismissRequest = { iconFor = null },
-            title = { Text("Иконка: ${c.name}") },
-            text = {
-                LazyVerticalGrid(GridCells.Adaptive(56.dp), Modifier.heightIn(max = 360.dp)) {
-                    gridItems(CATEGORY_ICON_PATHS.keys.toList()) { slug ->
-                        val selected = slug == c.icon
-                        Box(
-                            // wrapContentSize: ячейка сетки шире 48dp — кружок не растягивается в «таблетку».
-                            Modifier.padding(4.dp).wrapContentSize().size(48.dp)
-                                .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
-                                .clip(CircleShape).background(color)
-                                // Переключатель: TalkBack говорит название, «выбрано» и что это выбор.
-                                .selectable(selected, role = Role.RadioButton) { save(slug) }
-                                .semantics { contentDescription = CATEGORY_ICON_NAMES[slug] ?: slug },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            categoryIcon(slug)?.let { Icon(it, null, tint = onCircle(color), modifier = Modifier.size(26.dp)) }
+        // Выбор иконки: кружки цвета вида, как на главном; тап — сохранить сразу.
+        CategoryStep.ICON -> {
+            val color = if (c.kind == CategoryKind.EXPENSE) ExpenseColor else IncomeColor
+            fun save(slug: String?) {
+                onClose()
+                run { dao.setCategoryIcon(c.id, slug) }
+            }
+            AlertDialog(
+                onDismissRequest = onClose,
+                title = { Text("Иконка: ${c.name}") },
+                text = {
+                    LazyVerticalGrid(GridCells.Adaptive(56.dp), Modifier.heightIn(max = 360.dp)) {
+                        gridItems(CATEGORY_ICON_PATHS.keys.toList()) { slug ->
+                            val selected = slug == c.icon
+                            Box(
+                                // wrapContentSize: ячейка сетки шире 48dp — кружок не растягивается в «таблетку».
+                                Modifier.padding(4.dp).wrapContentSize().size(48.dp)
+                                    .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+                                    .clip(CircleShape).background(color)
+                                    // Переключатель: TalkBack говорит название, «выбрано» и что это выбор.
+                                    .selectable(selected, role = Role.RadioButton) { save(slug) }
+                                    .semantics { contentDescription = CATEGORY_ICON_NAMES[slug] ?: slug },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                categoryIcon(slug)?.let { Icon(it, null, tint = onCircle(color), modifier = Modifier.size(26.dp)) }
+                            }
                         }
                     }
-                }
-            },
-            confirmButton = { if (c.icon != null) TextButton(onClick = { save(null) }) { Text("Без иконки") } },
-            dismissButton = { TextButton(onClick = { iconFor = null }) { Text("Отмена") } },
-        )
-    }
-
-    edit?.let { e ->
-        val title = when (e) {
-            is CategoryEdit.Rename -> "Переименовать"
-            is CategoryEdit.New -> e.parent?.let { "Подстатья в «${it.name}»" } ?: "Новая статья"
+                },
+                confirmButton = { if (c.icon != null) TextButton(onClick = { save(null) }) { Text("Без иконки") } },
+                dismissButton = { TextButton(onClick = onClose) { Text("Отмена") } },
+            )
         }
-        NameDialog(title, if (e is CategoryEdit.Rename) e.category.name else "", onDismiss = { edit = null }) { n ->
-            edit = null
-            run {
-                when (e) {
-                    is CategoryEdit.Rename -> dao.updateCategory(e.category.copy(name = n))
-                    is CategoryEdit.New -> dao.insertCategory(Category(name = n, parentId = e.parent?.id, kind = e.parent?.kind ?: kind))
-                }
-            }
+        CategoryStep.RENAME -> NameDialog("Переименовать", c.name, onDismiss = onClose) { n ->
+            onClose()
+            run { dao.updateCategory(c.copy(name = n)) }
+        }
+        CategoryStep.SUB -> NameDialog("Подстатья в «${c.name}»", "", onDismiss = onClose) { n ->
+            onClose()
+            run { dao.insertCategory(Category(name = n, parentId = c.id, kind = c.kind)) }
         }
     }
 }
