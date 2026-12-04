@@ -37,7 +37,7 @@ tree(cats["expense"], None, "EXPENSE")
 cat = {n: i for i, n in db.execute("SELECT id, name FROM categories WHERE parentId IS NULL")}
 
 acc = {}
-for name, code, start in [("Карта ПриватБанк", "UAH", 150000000), ("Наличные доллары", "USD", 8000000), ("Счёт в евро", "EUR", 5000000)]:
+for name, code, start in [("Карта ПриватБанк", "UAH", 600000000), ("Наличные доллары", "USD", 8000000), ("Счёт в евро", "EUR", 5000000)]:
     acc[name] = (db.execute("INSERT INTO accounts (name, currencyId, startingBalance, comment, archived) VALUES (?, ?, ?, '', 0)",
                             (name, cur[code], start)).lastrowid, code)
 RATE = {"UAH": 1, "USD": 41.5, "EUR": 45.2}
@@ -46,6 +46,8 @@ pos = {}
 
 
 def op(day, account, amount, category, comment, income=False):
+    if day > today:  # зарплата/подработка текущего месяца ещё не пришла
+        return
     amount *= 100  # копейки → Money (×10000)
     aid, code = acc[account]
     base = None if code == "UAH" else round(amount * RATE[code])
