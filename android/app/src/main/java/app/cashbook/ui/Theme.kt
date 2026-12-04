@@ -1,7 +1,13 @@
 package app.cashbook.ui
 
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
@@ -153,6 +159,25 @@ fun softGradient(color: Color) =
 fun accentGradient() = MaterialTheme.colorScheme.let {
     Brush.linearGradient(listOf(it.primaryContainer, lerp(it.primaryContainer, it.surface, 0.45f)))
 }
+
+/**
+ * Строка ленивого списка как часть плашки (как [Section]): строки подряд сливаются в одну плашку,
+ * [first] — скруглённый верх и отступ сверху, [last] — скруглённый низ и отступ снизу.
+ */
+@Composable
+fun Modifier.plaqueItem(first: Boolean, last: Boolean): Modifier {
+    val top = if (first) 20.dp else 0.dp
+    val bottom = if (last) 20.dp else 0.dp
+    val shape = RoundedCornerShape(top, top, bottom, bottom)
+    // Поля — как у Section: 8dp по бокам, 4dp между плашками.
+    return padding(start = 8.dp, end = 8.dp, top = if (first) 4.dp else 0.dp, bottom = if (last) 4.dp else 0.dp)
+        .clip(shape)
+        .background(MaterialTheme.colorScheme.surfaceContainer)
+}
+
+/** Пункт списка на плашке: без своего фона (у ListItem он сплошной и закрыл бы плашку). */
+@Composable
+fun plaqueListColors() = ListItemDefaults.colors(containerColor = Color.Transparent)
 
 /** Цвет суммы дохода в ленте — зелёный, читаемый на светлом и тёмном фоне. */
 @Composable
