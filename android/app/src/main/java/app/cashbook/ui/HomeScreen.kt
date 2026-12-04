@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,7 +50,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -375,34 +375,34 @@ fun HomeScreen(
     Scaffold(
         topBar = {
             Surface(tonalElevation = 3.dp) {
-                // Баланс и расходы за месяц/день — три равные колонки через разделитель; расходы — входы в ленты.
+                // Баланс и расходы за месяц/день — три отдельные плашки равной высоты; расходы — входы в ленты.
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().height(IntrinsicSize.Min)
-                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+                        .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    // Баланс — акцентная плашка, крупнее и жирнее сумм расходов.
                     HeaderValue(
                         "Баланс",
                         multi(balanceByCurrency, precisions, compact = false, sep = "\n"),
-                        Modifier.weight(1.3f).padding(top = 8.dp), // длиннее сумм расходов
+                        Modifier.weight(1.3f), // длиннее сумм расходов
+                        accent = true,
                         maxLines = 4,
                     )
-                    VerticalDivider(Modifier.padding(horizontal = 8.dp))
                     // Плашка расходов — вход в ленту операций по месяцам (вместо значка календаря).
                     HeaderValue(
                         "Расходы за месяц",
                         multi(expenseByCurrency, precisions, compact = false, sep = "\n"),
-                        Modifier.weight(1f).heightIn(min = 48.dp) // палец не промахивается
-                            .clickable(onClickLabel = "Операции за месяц", role = Role.Button, onClick = onOperations)
-                            .padding(top = 8.dp),
+                        Modifier.weight(1f),
+                        onClickLabel = "Операции за месяц",
+                        onClick = onOperations,
                     )
-                    VerticalDivider(Modifier.padding(horizontal = 8.dp))
                     HeaderValue(
                         "Расходы за день",
                         multi(dayExpenseByCurrency, precisions, compact = false, sep = "\n"),
-                        Modifier.weight(1f).heightIn(min = 48.dp)
-                            .clickable(onClickLabel = "Операции за сегодня", role = Role.Button) { onToday(today) } // тот же день, что в сумме
-                            .padding(top = 8.dp),
-                    )
+                        Modifier.weight(1f),
+                        onClickLabel = "Операции за сегодня",
+                    ) { onToday(today) } // тот же день, что в сумме
                 }
             }
         },
@@ -462,10 +462,34 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HeaderValue(title: String, value: String, modifier: Modifier, maxLines: Int = 3) {
-    Column(modifier) {
-        Text(title, style = MaterialTheme.typography.labelMedium)
-        Text(value, style = MaterialTheme.typography.titleMedium, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+private fun HeaderValue(
+    title: String,
+    value: String,
+    modifier: Modifier,
+    accent: Boolean = false,
+    maxLines: Int = 3,
+    onClickLabel: String? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier.fillMaxHeight().heightIn(min = 48.dp) // палец не промахивается
+            .clip(shape)
+            .background(if (accent) colors.secondaryContainer else colors.surfaceContainerHighest)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        val content = if (accent) colors.onSecondaryContainer else colors.onSurface
+        Text(title, style = MaterialTheme.typography.labelMedium, color = content)
+        Text(
+            value,
+            style = if (accent) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+            fontWeight = if (accent) FontWeight.Bold else null,
+            color = content,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
