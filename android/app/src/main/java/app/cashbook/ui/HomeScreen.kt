@@ -96,6 +96,7 @@ import app.cashbook.data.CategoryKind
 import app.cashbook.data.Money
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -175,7 +176,7 @@ fun HomeScreen(
     // Эксперимент «счета карточками» — читается при входе на главный (переключают в настройках).
     val context = LocalContext.current
     val cards = remember { AccountCards.enabled(context) }
-    val accountColors by remember { dao.allAccounts() }.collectAsState(initial = emptyList())
+    val accountColors by remember { if (cards) dao.allAccounts() else flowOf(emptyList()) }.collectAsState(initial = emptyList())
     val colorById = accountColors.associate { it.id to Color(accountArgb(it.id, it.color)) }
 
     val precisions = currencies.associate { it.code to it.precision }
@@ -207,6 +208,9 @@ fun HomeScreen(
 
     // Перетаскивание: прямоугольники кружков в координатах корня → цель под пальцем.
     val bounds = remember { mutableStateMapOf<Node, Rect>() }
+    // Все размещённые копии кружка/карточки (в закольцованной ленте их бывает две): уходит одна —
+    // цель броска берётся у оставшейся, а не пропадает до следующей раскладки.
+    val copies = remember { HashMap<Node, LinkedHashMap<Any, Rect>>() }
     var drag by remember { mutableStateOf<Dragging?>(null) }
     // Конец перетаскивания (uptime): отпускание после перетаскивания — не клик по кружку.
     var dragEndedAt by remember { mutableStateOf(0L) }
@@ -296,13 +300,20 @@ fun HomeScreen(
         // Свои границы: в закольцованной ленте у счёта бывает вторая копия (заготовка за краем) —
         // её уход не стирает границы видимой карточки, перетаскивание начинается от своей.
         val mine = remember { arrayOfNulls<Rect>(1) }
-        DisposableEffect(node) { onDispose { if (bounds[node] == mine[0]) bounds.remove(node) } }
+        DisposableEffect(node) {
+            onDispose {
+                val left = copies[node]?.apply { remove(mine) }
+                val other = left?.values?.lastOrNull()
+                if (other != null) bounds[node] = other else bounds.remove(node)
+            }
+        }
         // Перетаскивание — сразу, как палец сдвинулся (без задержки); тап — открыть. Экран листается
         // свайпом по заголовкам секций и по расходам: они не тащатся.
         // Расход — только цель броска: сам не тащится.
         val base = Modifier
             .onGloballyPositioned {
                 mine[0] = it.boundsInRoot()
+                copies.getOrPut(node) { LinkedHashMap() }[mine] = it.boundsInRoot()
                 bounds[node] = it.boundsInRoot()
             }
             .then(if (node.kind == NodeKind.EXPENSE) Modifier else Modifier.pointerInput(node, dragAfterLongPress) {

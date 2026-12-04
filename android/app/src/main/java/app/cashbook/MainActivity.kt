@@ -428,6 +428,9 @@ class MainActivity : ComponentActivity() {
                                         editOp = null
                                         repeatOp = null
                                         listCategory = null
+                                        listAccount = null // путь «лента счёта → + → форма → ✎»: не оставить чужой фильтр
+                                        listDay = null
+                                        search = null
                                         listMonth = null
                                     },
                                 )
