@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -18,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -76,58 +77,65 @@ fun WidgetSettingsScreen(dao: CashDao, onBack: () -> Unit) {
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
 
-            SwitchRow("Остаток по валютам", "Сумма всех счетов одной валюты", s.showTotals) { update(s.copy(showTotals = it)) }
-            if (s.showTotals || s.showExpenses) {
-                Chips {
-                    for (code in codes) {
-                        FilterChip(
-                            selected = code !in s.hiddenCurrencies,
-                            onClick = {
-                                val hidden = if (code in s.hiddenCurrencies) s.hiddenCurrencies - code else s.hiddenCurrencies + code
-                                update(s.copy(hiddenCurrencies = hidden))
-                            },
-                            label = { Text("$code ${symbol(code)}") },
-                        )
+            // Группы настроек — плашками, как в остальных настройках.
+            Section {
+                SwitchRow("Остаток по валютам", "Сумма всех счетов одной валюты", s.showTotals) { update(s.copy(showTotals = it)) }
+                if (s.showTotals || s.showExpenses) {
+                    Chips {
+                        for (code in codes) {
+                            FilterChip(
+                                selected = code !in s.hiddenCurrencies,
+                                onClick = {
+                                    val hidden = if (code in s.hiddenCurrencies) s.hiddenCurrencies - code else s.hiddenCurrencies + code
+                                    update(s.copy(hiddenCurrencies = hidden))
+                                },
+                                label = { Text("$code ${symbol(code)}") },
+                            )
+                        }
                     }
                 }
             }
-            HorizontalDivider()
-            SwitchRow("Расходы за месяц", null, s.showExpenses) { update(s.copy(showExpenses = it)) }
-            HorizontalDivider()
-            SwitchRow("Отдельные счета", "Ничего не отмечено — все счета", s.showAccounts) { update(s.copy(showAccounts = it)) }
-            if (s.showAccounts) {
-                Chips {
-                    for (b in balances) {
-                        FilterChip(
-                            selected = b.accountId in s.accountIds,
-                            onClick = {
-                                val ids = if (b.accountId in s.accountIds) s.accountIds - b.accountId else s.accountIds + b.accountId
-                                update(s.copy(accountIds = ids))
-                            },
-                            label = { Text(b.name) },
-                        )
+            Section {
+                SwitchRow("Расходы за месяц", null, s.showExpenses) { update(s.copy(showExpenses = it)) }
+            }
+            Section {
+                SwitchRow("Отдельные счета", "Ничего не отмечено — все счета", s.showAccounts) { update(s.copy(showAccounts = it)) }
+                if (s.showAccounts) {
+                    Chips {
+                        for (b in balances) {
+                            FilterChip(
+                                selected = b.accountId in s.accountIds,
+                                onClick = {
+                                    val ids = if (b.accountId in s.accountIds) s.accountIds - b.accountId else s.accountIds + b.accountId
+                                    update(s.copy(accountIds = ids))
+                                },
+                                label = { Text(b.name) },
+                            )
+                        }
                     }
                 }
             }
-            HorizontalDivider()
-            SwitchRow("Кнопка «+ расход»", "Счёт по умолчанию:", s.showAdd) { update(s.copy(showAdd = it)) }
-            if (s.showAdd) {
-                val current = balances.find { it.accountId == s.addAccountId } ?: balances.firstOrNull()
-                Chips {
-                    for (b in balances) {
-                        FilterChip(
-                            selected = b.accountId == current?.accountId,
-                            onClick = { update(s.copy(addAccountId = b.accountId)) },
-                            label = { Text(b.name) },
-                        )
+            Section {
+                SwitchRow("Кнопка «+ расход»", "Счёт по умолчанию:", s.showAdd) { update(s.copy(showAdd = it)) }
+                if (s.showAdd) {
+                    val current = balances.find { it.accountId == s.addAccountId } ?: balances.firstOrNull()
+                    Chips {
+                        for (b in balances) {
+                            FilterChip(
+                                selected = b.accountId == current?.accountId,
+                                onClick = { update(s.copy(addAccountId = b.accountId)) },
+                                label = { Text(b.name) },
+                            )
+                        }
                     }
                 }
             }
-            HorizontalDivider(Modifier.padding(bottom = 8.dp))
-            Text("Вид", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp))
-            Chips {
-                for (t in WidgetTheme.entries) {
-                    FilterChip(selected = s.theme == t, onClick = { update(s.copy(theme = t)) }, label = { Text(t.title) })
+            Section {
+                Text("Вид", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp))
+                Chips {
+                    for (t in WidgetTheme.entries) {
+                        FilterChip(selected = s.theme == t, onClick = { update(s.copy(theme = t)) }, label = { Text(t.title) })
+                    }
                 }
             }
         }
@@ -140,6 +148,7 @@ internal fun SwitchRow(title: String, hint: String?, checked: Boolean, onChange:
         headlineContent = { Text(title) },
         supportingContent = hint?.let { { Text(it) } },
         trailingContent = { Switch(checked = checked, onCheckedChange = null) },
+        colors = plaqueListColors(), // стоит на плашке Section
         // Роль переключателя: TalkBack говорит «переключатель, включено/выключено».
         modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
     )
@@ -187,18 +196,18 @@ fun QuickExpenseScreen(dao: CashDao, accountId: Long, onPick: (account: Long, ca
                     )
                 }
             }
-            HorizontalDivider(Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(8.dp))
             if (selected == null) {
                 Text("Счетов нет — заведите счёт в приложении", modifier = Modifier.padding(16.dp))
                 return@Column
             }
             LazyColumn {
-                items(tops, key = { it.id }) { c ->
+                itemsIndexed(tops, key = { _, c -> c.id }) { i, c ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { onPick(selected.accountId, c.id) }.padding(16.dp),
+                        Modifier.fillMaxWidth().plaqueItem(first = i == 0, last = i == tops.lastIndex)
+                            .clickable { onPick(selected.accountId, c.id) }.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) { Text(c.name, style = MaterialTheme.typography.bodyLarge) }
-                    HorizontalDivider()
                 }
             }
         }
@@ -227,22 +236,21 @@ fun TransferTargetScreen(dao: CashDao, fromId: Long, onPick: (to: Long) -> Unit,
         Column(Modifier.padding(padding).fillMaxSize()) {
             from?.let {
                 Text("Со счёта «${it.name}»", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(16.dp, 8.dp))
-                HorizontalDivider()
             }
             if (from == null || targets.isEmpty()) {
                 Text("Нужен ещё один активный счёт", modifier = Modifier.padding(16.dp))
                 return@Column
             }
             LazyColumn {
-                items(targets, key = { it.accountId }) { b ->
+                itemsIndexed(targets, key = { _, b -> b.accountId }) { i, b ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { onPick(b.accountId) }.padding(16.dp),
+                        Modifier.fillMaxWidth().plaqueItem(first = i == 0, last = i == targets.lastIndex)
+                            .clickable { onPick(b.accountId) }.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(b.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                         Text("${fmt(b.balance, 0)} ${symbol(b.currencyCode)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    HorizontalDivider()
                 }
             }
         }
