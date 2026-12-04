@@ -398,6 +398,7 @@ fun EditOperationScreen(
     onDone: () -> Unit,
     onRepeat: (Operation) -> Unit,
     onDeleted: (Operation, String) -> Unit,
+    onEditCategory: ((Long) -> Unit)? = null,
 ) {
     val loaded by produceState<Pair<Operation, Pair<Node, Node>>?>(null, id) {
         val op = dao.operation(id)
@@ -405,19 +406,24 @@ fun EditOperationScreen(
         if (op == null || drop == null) onDone() else value = op to drop
     }
     val (op, drop) = loaded ?: return
-    OperationScreen(dao, drop.first, drop.second, onDone, editing = op, onRepeat = { onRepeat(op) }, onDeleted = onDeleted)
+    OperationScreen(dao, drop.first, drop.second, onDone, editing = op, onRepeat = { onRepeat(op) }, onDeleted = onDeleted, onEditCategory = onEditCategory)
 }
 
 /** «Повторить сегодня»: новый ввод по образцу операции [id] — те же направление, статья, суммы и комментарий. */
 @Composable
-fun RepeatOperationScreen(dao: CashDao, id: Long, onDone: () -> Unit, onSaved: (Long, String, Node, Node) -> Unit) {
+fun RepeatOperationScreen(
+    dao: CashDao, id: Long, onDone: () -> Unit, onSaved: (Long, String, Node, Node) -> Unit, onEditCategory: ((Long) -> Unit)? = null,
+) {
     val loaded by produceState<Pair<Operation, Pair<Node, Node>>?>(null, id) {
         val op = dao.operation(id)
         val drop = op?.let { dropOf(it, dao.allCategories().first()) }
         if (op == null || drop == null) onDone() else value = op to drop
     }
     val (op, drop) = loaded ?: return
-    OperationScreen(dao, drop.first, drop.second, onDone, template = op, onSaved = { newId, text -> onSaved(newId, text, drop.first, drop.second) })
+    OperationScreen(
+        dao, drop.first, drop.second, onDone, template = op,
+        onSaved = { newId, text -> onSaved(newId, text, drop.first, drop.second) }, onEditCategory = onEditCategory,
+    )
 }
 
 /** Строка поиска в верхней панели; на пустой открывается клавиатура (при возврате из правки - нет). */

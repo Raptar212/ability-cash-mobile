@@ -421,9 +421,12 @@ class MainActivity : ComponentActivity() {
                                     dao,
                                     editCategory!!,
                                     onDone = { editCategory = null },
-                                    // Удалена — её лента пуста и не нужна: назад на главный.
+                                    // Удалена — её лента пуста и не нужна, форма операции на ней тоже: назад на главный.
                                     onDeleted = {
                                         editCategory = null
+                                        drop = null
+                                        editOp = null
+                                        repeatOp = null
                                         listCategory = null
                                         listMonth = null
                                     },
@@ -432,11 +435,17 @@ class MainActivity : ComponentActivity() {
                             operation != null -> {
                                 BackHandler { drop = null }
                                 val (from, to) = decodeDrop(operation)
-                                OperationScreen(dao, from, to, onDone = { drop = null }, onSaved = { id, text -> saved(from, to, id, text) })
+                                OperationScreen(
+                                    dao, from, to, onDone = { drop = null }, onSaved = { id, text -> saved(from, to, id, text) },
+                                    onEditCategory = { editCategory = it },
+                                )
                             }
                             repeatOp != null -> {
                                 BackHandler { repeatOp = null }
-                                RepeatOperationScreen(dao, repeatOp!!, onDone = { repeatOp = null }, onSaved = { id, text, from, to -> saved(from, to, id, text) })
+                                RepeatOperationScreen(
+                                    dao, repeatOp!!, onDone = { repeatOp = null }, onSaved = { id, text, from, to -> saved(from, to, id, text) },
+                                    onEditCategory = { editCategory = it },
+                                )
                             }
                             opId != null -> {
                                 BackHandler { editOp = null }
@@ -457,6 +466,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     onDeleted = { op, text -> undo = Undo.Deleted(op, "Удалено: $text") },
+                                    onEditCategory = { editCategory = it },
                                 )
                             }
                             charts -> {

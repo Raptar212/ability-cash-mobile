@@ -25,7 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
@@ -94,6 +94,7 @@ private val SAVE_HEIGHT = 68.dp // кнопка 52dp + отступы 8dp све
  * «Отменить»), вызывается перед [onDone]. [template] — новый ввод по образцу прежней операции
  * (суммы, статья, комментарий; дата — сегодня), не правка. [onRepeat] — «Повторить сегодня» в правке.
  * [onDeleted] — операция удалена сразу, без вопроса (для «Отменить»: сама операция и текст).
+ * [onEditCategory] — ✎ в заголовке: правка статьи расхода/дохода (у перевода статьи нет — ✎ нет).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,6 +108,7 @@ fun OperationScreen(
     onRepeat: (() -> Unit)? = null,
     onSaved: (id: Long, text: String) -> Unit = { _, _ -> },
     onDeleted: (Operation, String) -> Unit = { _, _ -> },
+    onEditCategory: ((Long) -> Unit)? = null,
 ) {
     val seed = editing ?: template // поля берутся из правимой или образцовой операции
     // Правка — и для операций архивного счёта; новый ввод — только активные счета.
@@ -287,7 +289,15 @@ fun OperationScreen(
                         onRepeat?.let { IconButton(onClick = it, enabled = !saving) { Icon(Icons.Filled.Refresh, "Повторить сегодня") } }
                         IconButton(onClick = ::delete, enabled = !saving) { Icon(Icons.Filled.Delete, "Удалить") }
                     }
-                    IconButton(onClick = ::save, enabled = !saving) { Icon(Icons.Filled.Check, "Сохранить") }
+                    // ✓ дублировал «Сохранить» внизу; на его месте — правка статьи операции.
+                    val category = when {
+                        to.kind == NodeKind.EXPENSE -> to.id
+                        from.kind == NodeKind.INCOME -> from.id
+                        else -> null
+                    }
+                    if (category != null && onEditCategory != null) {
+                        IconButton(onClick = { onEditCategory(category) }, enabled = !saving) { Icon(Icons.Filled.Edit, "Изменить статью") }
+                    }
                 },
             )
         },
