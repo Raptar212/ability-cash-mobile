@@ -130,6 +130,19 @@ fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onWidget: () 
             modifier = Modifier.clickable(onClick = onWidget),
         )
         HorizontalDivider()
+        val context = LocalContext.current
+        var cards by remember { mutableStateOf(AccountCards.enabled(context)) }
+        fun setCards(on: Boolean) {
+            cards = on
+            AccountCards.save(context, on)
+        }
+        ListItem(
+            headlineContent = { Text("Счета карточками") },
+            supportingContent = { Text("Эксперимент: на главной счета — карточки в ленте, листается по кругу") },
+            trailingContent = { Switch(checked = cards, onCheckedChange = ::setCards) },
+            modifier = Modifier.clickable { setCards(!cards) },
+        )
+        HorizontalDivider()
     }
 }
 

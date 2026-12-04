@@ -105,6 +105,15 @@ enum class AppTheme(val title: String) {
     }
 }
 
+/** Эксперимент: счета на главной — прямоугольными карточками в закольцованной ленте, а не кружками. */
+object AccountCards {
+    private fun prefs(context: Context) = context.getSharedPreferences("app", Context.MODE_PRIVATE)
+
+    fun enabled(context: Context) = prefs(context).getBoolean("account_cards", false)
+
+    fun save(context: Context, on: Boolean) = prefs(context).edit().putBoolean("account_cards", on).apply()
+}
+
 /** Тема приложения: бирюзовый акцент, светлая или тёмная по [dark]. */
 @Composable
 fun CashbookTheme(dark: Boolean, content: @Composable () -> Unit) =
