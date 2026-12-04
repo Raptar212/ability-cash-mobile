@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +28,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -47,7 +51,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -92,6 +100,13 @@ fun ChartsScreen(dao: CashDao) {
     var code by rememberSaveable { mutableStateOf<String?>(null) }
     var expense by rememberSaveable { mutableStateOf(true) }
     var parent by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Вид графика по статьям — круг или полоска; выбор переживает перезапуск.
+    val prefs = LocalContext.current.getSharedPreferences("charts", android.content.Context.MODE_PRIVATE)
+    var stripe by remember { mutableStateOf(prefs.getBoolean("stripe", false)) }
+    fun setStripe(v: Boolean) {
+        stripe = v
+        prefs.edit().putBoolean("stripe", v).apply()
+    }
     val month = YearMonth.parse(monthText)
     val period = Period.valueOf(periodName)
     fun show(p: Period, m: YearMonth = month) {
@@ -198,16 +213,24 @@ fun ChartsScreen(dao: CashDao) {
                         style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 12.dp).weight(1f),
                     )
                 }
+                ViewToggle(stripe, ::setStripe)
             }
             // «Нет данных» — только когда загружены и суммы, и справочники (иначе мигает при открытии).
             if (monthSums != null && cur != null && categories.isNotEmpty() && all.isEmpty()) {
                 EmptyState("Нет данных", "За этот период операций в этой валюте нет.", Modifier.fillMaxWidth())
             } else if (pie.isNotEmpty()) {
-                // Кольцо: сумма — в центре, вместо строки заголовка.
-                Pie(
-                    pie, total, money(total), ::colorOf, onTap = ::open,
-                    modifier = Modifier.padding(16.dp).size(220.dp).align(Alignment.CenterHorizontally),
-                )
+                if (stripe) {
+                    Stripe(
+                        pie, total, money(total), if (expense) "Потрачено" else "Получено", ::colorOf, onTap = ::open,
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    )
+                } else {
+                    // Кольцо: сумма — в центре, вместо строки заголовка.
+                    Pie(
+                        pie, total, money(total), ::colorOf, onTap = ::open,
+                        modifier = Modifier.padding(16.dp).size(220.dp).align(Alignment.CenterHorizontally),
+                    )
+                }
                 // Легенда-список: все статьи с суммой и долей.
                 for ((i, s) in all.withIndex()) {
                     Row(
@@ -216,10 +239,13 @@ fun ChartsScreen(dao: CashDao) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(if (i < colored) colorOf(i, s) else OTHER_COLOR))
-                        Text(
-                            s.name + if (s.hasChildren) " ›" else "",
-                            modifier = Modifier.padding(start = 12.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
+                        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                            Text(s.name + if (s.hasChildren) " ›" else "", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                operationsCount(s.count),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         // Название, сумма и доля — одним размером (bodyLarge), доля — приглушённым цветом.
                         Text(money(s.amount))
                         Text(
@@ -261,6 +287,52 @@ fun ChartsScreen(dao: CashDao) {
                         "Операций в этой валюте нет.", money = ::money,
                     )
                 }
+            }
+        }
+    }
+}
+
+/** Иконки переключателя вида: кольцо и полоска (обводка, цвет — `tint`). */
+private fun outline(name: String, d: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+    addPath(PathParser().parsePathString(d).toNodes(), stroke = SolidColor(Color.Black), strokeLineWidth = 2.5f)
+}.build()
+
+private val RingIcon = outline("ring", "M12 5a7 7 0 1 0 0.01 0z")
+private val StripeIcon = outline("stripe", "M3 12H8M10.5 12H15.5M18 12H21")
+
+/** Переключатель вида графика по статьям: кольцо ⇄ полоска; выбранный — на подложке. */
+@Composable
+private fun ViewToggle(stripe: Boolean, onChange: (Boolean) -> Unit) {
+    Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 3.dp) {
+        Row(Modifier.padding(2.dp)) {
+            for ((value, icon, label) in listOf(Triple(false, RingIcon, "Круг"), Triple(true, StripeIcon, "Полоска"))) {
+                val selected = stripe == value
+                IconButton(
+                    onClick = { onChange(value) },
+                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent),
+                ) { Icon(icon, label, Modifier.size(20.dp)) }
+            }
+        }
+    }
+}
+
+/** Одна полоска из отрезков по долям (ширина — доля суммы) и [label] (сумма) над ней; нажатие на отрезок — [onTap]. */
+@Composable
+private fun Stripe(
+    pie: List<Slice>, total: Long, label: String, caption: String,
+    colorOf: (Int, Slice) -> Color, onTap: (Slice) -> Unit, modifier: Modifier,
+) {
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp).height(16.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            for ((i, s) in pie.withIndex()) {
+                // Ширина — только для рисования (деньги остаются Long); доли > 0 (`slices` отбрасывает нули).
+                Box(
+                    Modifier.weight((s.amount.toDouble() / total).toFloat()).fillMaxHeight()
+                        .clip(RoundedCornerShape(4.dp)).background(colorOf(i, s)).clickable { onTap(s) },
+                )
             }
         }
     }

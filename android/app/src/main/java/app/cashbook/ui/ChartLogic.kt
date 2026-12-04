@@ -9,8 +9,8 @@ import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** Доля круга: статья ([id] null — «Другое»), сумма, есть ли у статьи подстатьи для раскрытия. */
-data class Slice(val id: Long?, val name: String, val amount: Long, val hasChildren: Boolean)
+/** Доля круга: статья ([id] null — «Другое»), сумма, есть ли у статьи подстатьи для раскрытия, число операций. */
+data class Slice(val id: Long?, val name: String, val amount: Long, val hasChildren: Boolean, val count: Int = 0)
 
 /** Период графиков: месяц, год или всё время. */
 enum class Period { MONTH, YEAR, ALL }
@@ -29,14 +29,17 @@ fun slices(categories: List<Category>, sums: List<CategorySum>, kind: CategoryKi
     val byId = categories.associateBy { it.id }
     val withChildren = categories.mapNotNull { it.parentId }.toSet()
     val acc = LinkedHashMap<Long, Long>()
+    val counts = HashMap<Long, Int>()
     for (s in sums) {
         if (s.currencyCode != code || byId[s.categoryId]?.kind != kind) continue
         val key = if (parent == null) topCategory(byId, s.categoryId) else childUnder(byId, s.categoryId, parent) ?: continue
         acc[key] = (acc[key] ?: 0L) + s.amount
+        counts[key] = (counts[key] ?: 0) + s.count
     }
     return acc.filter { it.value > 0 }
         .map { (id, v) ->
-            if (id == parent) Slice(id, NO_SUBCATEGORY, v, false) else Slice(id, byId[id]?.name ?: "?", v, id in withChildren)
+            val n = counts[id] ?: 0
+            if (id == parent) Slice(id, NO_SUBCATEGORY, v, false, n) else Slice(id, byId[id]?.name ?: "?", v, id in withChildren, n)
         }
         .sortedByDescending { it.amount }
 }
@@ -54,7 +57,23 @@ fun childUnder(byId: Map<Long, Category>, id: Long, parent: Long): Long? {
 
 /** Не больше [max] долей: крупнейшие [max]−1 и «Другое» из остальных. */
 fun fold(slices: List<Slice>, max: Int = 6): List<Slice> =
-    if (slices.size <= max) slices else slices.take(max - 1) + Slice(null, OTHER, slices.drop(max - 1).sumOf { it.amount }, false)
+    if (slices.size <= max) {
+        slices
+    } else {
+        val rest = slices.drop(max - 1)
+        slices.take(max - 1) + Slice(null, OTHER, rest.sumOf { it.amount }, false, rest.sumOf { it.count })
+    }
+
+/** «1 операция», «3 операции», «5 операций». */
+fun operationsCount(n: Int): String {
+    val word = when {
+        n % 100 in 11..14 -> "операций"
+        n % 10 == 1 -> "операция"
+        n % 10 in 2..4 -> "операции"
+        else -> "операций"
+    }
+    return "$n $word"
+}
 
 /** Процент [amount] от [total], округление половины вверх, без Float. */
 fun percent(amount: Long, total: Long): Int =
