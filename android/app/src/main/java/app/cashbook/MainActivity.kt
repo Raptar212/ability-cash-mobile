@@ -312,7 +312,8 @@ class MainActivity : ComponentActivity() {
                 }
                 LaunchedEffect(Unit) { checkUpdates(manual = false) } // не чаще раза в день — решает Updates
 
-                // Нижняя панель — только на корне вкладки; подэкраны (лента счёта, формы, разделы настроек) — без неё.
+                // Нижняя панель — на корне вкладки и на лентах с главной (за день, счёта, статьи — подсвечена «Главная»);
+                // формы и разделы настроек — без неё.
                 val overlay = restoring || quickAdd != null || transferFrom != null || categoriesKind != null || archive ||
                     updatesScreen || accountOrder || widgetSettings || accountId != null || editCategory != null ||
                     operation != null || repeatOp != null || opId != null
@@ -320,7 +321,7 @@ class MainActivity : ComponentActivity() {
                 val tab = when {
                     overlay -> null
                     charts -> Tab.ANALYTICS
-                    month != null -> if (allOps) Tab.HISTORY else null
+                    month != null -> if (allOps) Tab.HISTORY else Tab.HOME
                     settings -> if (section == null) Tab.SETTINGS else null
                     else -> Tab.HOME
                 }
