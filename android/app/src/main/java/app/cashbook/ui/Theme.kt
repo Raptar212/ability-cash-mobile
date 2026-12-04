@@ -9,7 +9,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.luminance
@@ -141,6 +143,16 @@ val ACCOUNT_COLOR_NAMES = listOf(
 
 /** ARGB цвета счёта: выбранный или из палитры по id — разные счета различаются и без настройки. */
 fun accountArgb(id: Long, color: Int?): Int = color ?: ACCOUNT_COLORS[Math.floorMod(id, ACCOUNT_COLORS.size.toLong()).toInt()]
+
+/** Мягкий градиент от цвета: сверху-слева чуть светлее, снизу-справа чуть темнее — цвет узнаётся. */
+fun softGradient(color: Color) =
+    Brush.linearGradient(listOf(lerp(color, Color.White, 0.12f), lerp(color, Color.Black, 0.15f)))
+
+/** Градиент акцентной плашки (баланс): бирюзовый контейнер, к низу растворяется в фоне. */
+@Composable
+fun accentGradient() = MaterialTheme.colorScheme.let {
+    Brush.linearGradient(listOf(it.primaryContainer, lerp(it.primaryContainer, it.surface, 0.45f)))
+}
 
 /** Цвет суммы дохода в ленте — зелёный, читаемый на светлом и тёмном фоне. */
 @Composable
