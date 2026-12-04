@@ -559,11 +559,11 @@ private fun Grid(
 }
 
 /**
- * Раздел главной — скруглённая плашка вместо линий-разделителей. Без clip: подсвеченный
+ * Раздел (главная, аналитика) — скруглённая плашка вместо линий-разделителей. Без clip: подсвеченный
  * (увеличенный) кружок у края не обрезается.
  */
 @Composable
-private fun Section(content: @Composable ColumnScope.() -> Unit) = Column(
+fun Section(content: @Composable ColumnScope.() -> Unit) = Column(
     Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
         .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(20.dp))
         .padding(bottom = 8.dp),

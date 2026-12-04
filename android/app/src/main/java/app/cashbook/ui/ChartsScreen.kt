@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -195,97 +194,99 @@ fun ChartsScreen(dao: CashDao) {
                 }
             }
 
-            // Круг.
-            Row(
-                Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (parent != null) {
-                    TextButton(onClick = { parent = null }) { Text("‹ Все статьи") }
-                    Text(
-                        categories.firstOrNull { it.id == parent }?.name.orEmpty(),
-                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    Text(
-                        (if (expense) "Расходы" else "Доходы") + " за " + periodTitle,
-                        style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 12.dp).weight(1f),
-                    )
+            // Круг и легенда — плашка, как разделы главной.
+            Section {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (parent != null) {
+                        TextButton(onClick = { parent = null }) { Text("‹ Все статьи") }
+                        Text(
+                            categories.firstOrNull { it.id == parent }?.name.orEmpty(),
+                            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Text(
+                            (if (expense) "Расходы" else "Доходы") + " за " + periodTitle,
+                            style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 12.dp).weight(1f),
+                        )
+                    }
+                    ViewToggle(stripe, ::setStripe)
                 }
-                ViewToggle(stripe, ::setStripe)
-            }
-            // «Нет данных» — только когда загружены и суммы, и справочники (иначе мигает при открытии).
-            if (monthSums != null && cur != null && categories.isNotEmpty() && all.isEmpty()) {
-                EmptyState("Нет данных", "За этот период операций в этой валюте нет.", Modifier.fillMaxWidth())
-            } else if (pie.isNotEmpty()) {
-                if (stripe) {
-                    Stripe(
-                        pie, total, money(total), if (expense) "Потрачено" else "Получено", ::colorOf, onTap = ::open,
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    )
-                } else {
-                    // Кольцо: сумма — в центре, вместо строки заголовка.
-                    Pie(
-                        pie, total, money(total), ::colorOf, onTap = ::open,
-                        modifier = Modifier.padding(16.dp).size(220.dp).align(Alignment.CenterHorizontally),
-                    )
-                }
-                // Легенда-список: все статьи с суммой и долей.
-                for ((i, s) in all.withIndex()) {
-                    Row(
-                        Modifier.fillMaxWidth().clickable(enabled = s.hasChildren) { open(s) }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(if (i < colored) colorOf(i, s) else OTHER_COLOR))
-                        Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                            Text(s.name + if (s.hasChildren) " ›" else "", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // «Нет данных» — только когда загружены и суммы, и справочники (иначе мигает при открытии).
+                if (monthSums != null && cur != null && categories.isNotEmpty() && all.isEmpty()) {
+                    EmptyState("Нет данных", "За этот период операций в этой валюте нет.", Modifier.fillMaxWidth())
+                } else if (pie.isNotEmpty()) {
+                    if (stripe) {
+                        Stripe(
+                            pie, total, money(total), if (expense) "Потрачено" else "Получено", ::colorOf, onTap = ::open,
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        )
+                    } else {
+                        // Кольцо: сумма — в центре, вместо строки заголовка.
+                        Pie(
+                            pie, total, money(total), ::colorOf, onTap = ::open,
+                            modifier = Modifier.padding(16.dp).size(220.dp).align(Alignment.CenterHorizontally),
+                        )
+                    }
+                    // Легенда-список: все статьи с суммой и долей.
+                    for ((i, s) in all.withIndex()) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable(enabled = s.hasChildren) { open(s) }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(if (i < colored) colorOf(i, s) else OTHER_COLOR))
+                            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                                Text(s.name + if (s.hasChildren) " ›" else "", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    operationsCount(s.count),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            // Название, сумма и доля — одним размером (bodyLarge), доля — приглушённым цветом.
+                            Text(money(s.amount))
                             Text(
-                                operationsCount(s.count),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                "${percent(s.amount, total)}%",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End,
+                                modifier = Modifier.padding(start = 8.dp).widthIn(min = 44.dp),
                             )
                         }
-                        // Название, сумма и доля — одним размером (bodyLarge), доля — приглушённым цветом.
-                        Text(money(s.amount))
-                        Text(
-                            "${percent(s.amount, total)}%",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End,
-                            modifier = Modifier.padding(start = 8.dp).widthIn(min = 44.dp),
-                        )
                     }
                 }
             }
-
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-
-            // Столбики: 12 месяцев до выбранного, месяцы года или годы; нажатие — переход к этому периоду.
-            Text(
-                if (period == Period.ALL) "По годам" else "По месяцам",
-                style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                LegendSwatch(ExpenseColor, "Расходы")
-                Spacer(Modifier.width(16.dp))
-                LegendSwatch(chartIncomeColor(), "Доходы")
-            }
-            if (dayRows != null && cur != null) {
-                val monthLabel = { m: YearMonth -> monthTitle(m, "LLL").trimEnd('.').take(3) }
-                when (period) {
-                    Period.MONTH -> BarChart(
-                        monthly(dayRows, month, cur), month, monthLabel, { show(Period.MONTH, it) },
-                        "За последние 12 месяцев операций в этой валюте нет.", money = ::money,
-                        summary = { "${monthTitle(month, "LLLL yyyy")}: расходы ${money(it.last().expense)} · доходы ${money(it.last().income)}" },
-                    )
-                    Period.YEAR -> BarChart(
-                        monthly(dayRows, year.plusMonths(11), cur), null, monthLabel, { show(Period.MONTH, it) },
-                        "За этот год операций в этой валюте нет.", money = ::money,
-                    )
-                    Period.ALL -> BarChart(
-                        yearly(dayRows, cur, YearMonth.now().year), null, { it.toString() },
-                        { show(Period.YEAR, YearMonth.of(it, month.monthValue)) },
-                        "Операций в этой валюте нет.", money = ::money,
-                    )
+            // Столбики — вторая плашка.
+            Section {
+                // Столбики: 12 месяцев до выбранного, месяцы года или годы; нажатие — переход к этому периоду.
+                Text(
+                    if (period == Period.ALL) "По годам" else "По месяцам",
+                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                )
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LegendSwatch(ExpenseColor, "Расходы")
+                    Spacer(Modifier.width(16.dp))
+                    LegendSwatch(chartIncomeColor(), "Доходы")
+                }
+                if (dayRows != null && cur != null) {
+                    val monthLabel = { m: YearMonth -> monthTitle(m, "LLL").trimEnd('.').take(3) }
+                    when (period) {
+                        Period.MONTH -> BarChart(
+                            monthly(dayRows, month, cur), month, monthLabel, { show(Period.MONTH, it) },
+                            "За последние 12 месяцев операций в этой валюте нет.", money = ::money,
+                            summary = { "${monthTitle(month, "LLLL yyyy")}: расходы ${money(it.last().expense)} · доходы ${money(it.last().income)}" },
+                        )
+                        Period.YEAR -> BarChart(
+                            monthly(dayRows, year.plusMonths(11), cur), null, monthLabel, { show(Period.MONTH, it) },
+                            "За этот год операций в этой валюте нет.", money = ::money,
+                        )
+                        Period.ALL -> BarChart(
+                            yearly(dayRows, cur, YearMonth.now().year), null, { it.toString() },
+                            { show(Period.YEAR, YearMonth.of(it, month.monthValue)) },
+                            "Операций в этой валюте нет.", money = ::money,
+                        )
+                    }
                 }
             }
         }
@@ -303,7 +304,7 @@ private val StripeIcon = outline("stripe", "M3 12H8M10.5 12H15.5M18 12H21")
 /** Переключатель вида графика по статьям: кольцо ⇄ полоска; выбранный — на подложке. */
 @Composable
 private fun ViewToggle(stripe: Boolean, onChange: (Boolean) -> Unit) {
-    Surface(shape = RoundedCornerShape(12.dp), tonalElevation = 3.dp) {
+    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) { // отличим от фона плашки [Section] в обеих темах
         Row(Modifier.padding(2.dp)) {
             for ((value, icon, label) in listOf(Triple(false, RingIcon, "Круг"), Triple(true, StripeIcon, "Полоска"))) {
                 val selected = stripe == value
@@ -350,7 +351,7 @@ private const val HOLE = 0.6f
 /** Кольцо долей с зазором цвета фона между секторами и [label] (сумма) в центре; нажатие на сектор — [onTap]. */
 @Composable
 private fun Pie(pie: List<Slice>, total: Long, label: String, colorOf: (Int, Slice) -> Color, onTap: (Slice) -> Unit, modifier: Modifier) {
-    val surface = MaterialTheme.colorScheme.surface
+    val surface = MaterialTheme.colorScheme.surfaceContainer // фон плашки [Section]: зазоры и бледные столбики — в её цвет
     // Углы — только для рисования (деньги в модели остаются Long).
     val sweeps = pie.map { (it.amount.toDouble() / total * 360.0).toFloat() }
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -436,7 +437,7 @@ private fun <K> BarChart(
 @Composable
 private fun <K> Bars(bars: List<Bar<K>>, selected: K?, onTap: (K) -> Unit, modifier: Modifier) {
     val axis = MaterialTheme.colorScheme.outlineVariant
-    val surface = MaterialTheme.colorScheme.surface
+    val surface = MaterialTheme.colorScheme.surfaceContainer // фон плашки [Section]: зазоры и бледные столбики — в её цвет
     val income = chartIncomeColor()
     val max = bars.maxOf { maxOf(it.expense, it.income) }.coerceAtLeast(1L)
     Canvas(
