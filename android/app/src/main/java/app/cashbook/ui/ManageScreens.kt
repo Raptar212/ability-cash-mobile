@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -34,7 +34,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -114,7 +113,7 @@ fun CategoriesScreen(dao: CashDao, initialKind: CategoryKind, onBack: () -> Unit
             }
             message?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp, 4.dp)) }
             LazyColumn {
-                items(tree, key = { it.first.id }) { (c, depth) ->
+                itemsIndexed(tree, key = { _, it -> it.first.id }) { i, (c, depth) ->
                     // Иерархия без заливки: старшая статья — жирнее, подстатьи — с отступом и «›» перед именем
                     // (вложенность глубже — отступ больше). Заливка сплошь шла стеной, когда подстатей нет.
                     ListItem(
@@ -127,9 +126,10 @@ fun CategoriesScreen(dao: CashDao, initialKind: CategoryKind, onBack: () -> Unit
                         },
                         // Иконка — у верхней статьи (её кружок на главном); подстатьи без неё.
                         leadingContent = categoryIcon(c.icon)?.takeIf { depth == 0 }?.let { { Icon(it, null) } },
-                        modifier = Modifier.clickable { editId = c.id }.padding(start = (depth * 24).dp),
+                        colors = plaqueListColors(),
+                        modifier = Modifier.plaqueItem(first = i == 0, last = i == tree.lastIndex)
+                            .clickable { editId = c.id }.padding(start = (depth * 24).dp),
                     )
-                    HorizontalDivider()
                 }
             }
         }
@@ -367,16 +367,16 @@ fun ArchivedAccountsScreen(dao: CashDao, onBack: () -> Unit) {
             return@Scaffold
         }
         LazyColumn(Modifier.padding(padding)) {
-            items(list, key = { it.id }) { a ->
+            itemsIndexed(list, key = { _, a -> a.id }) { i, a ->
                 ListItem(
                     headlineContent = { Text(a.name) },
                     supportingContent = a.comment.takeIf { it.isNotBlank() }?.let { { Text(it) } },
                     trailingContent = {
                         TextButton(onClick = { scope.launch { dao.updateAccount(a.copy(archived = false)) } }) { Text("Вернуть") }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    colors = plaqueListColors(),
+                    modifier = Modifier.fillMaxWidth().plaqueItem(first = i == 0, last = i == list.lastIndex),
                 )
-                HorizontalDivider()
             }
         }
     }

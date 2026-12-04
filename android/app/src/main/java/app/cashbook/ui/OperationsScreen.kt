@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -30,7 +30,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -248,28 +247,28 @@ fun OperationsScreen(
         LazyColumn(Modifier.padding(padding).fillMaxSize(), state = listState) {
             for (day in days) {
                 item(key = "d${day.date}") {
-                    // Строка дня темнее строк операций — границы дней видны в длинном списке.
-                    Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    // День — плашка: дата заголовком сверху, операции под ней; границы дней видны по зазору.
+                    Row(Modifier.fillMaxWidth().plaqueItem(first = true, last = false).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp)) {
+                        Text(
+                            LocalDate.ofEpochDay(day.date).format(DateTimeFormatter.ofPattern("d MMMM, EEEE", RU)),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (day.expenses.isNotEmpty()) {
+                            // Минус у каждой валюты; отступ — дата и сумма не слипаются при крупном шрифте.
                             Text(
-                                LocalDate.ofEpochDay(day.date).format(DateTimeFormatter.ofPattern("d MMMM, EEEE", RU)),
+                                multi(day.expenses.mapValues { -it.value }, precisions, compact = false),
                                 style = MaterialTheme.typography.labelLarge,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.padding(start = 12.dp),
                             )
-                            if (day.expenses.isNotEmpty()) {
-                                // Минус у каждой валюты; отступ — дата и сумма не слипаются при крупном шрифте.
-                                Text(
-                                    multi(day.expenses.mapValues { -it.value }, precisions, compact = false),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    modifier = Modifier.padding(start = 12.dp),
-                                )
-                            }
                         }
                     }
                 }
-                items(day.operations, key = { it.id }) { op ->
-                    OperationRow(op, ::categoryLabel, ::initials, ::icon, ::accountName, ::accountColor, ::money) { onOpen(op.id) }
-                    HorizontalDivider()
+                itemsIndexed(day.operations, key = { _, op -> op.id }) { i, op ->
+                    Box(Modifier.plaqueItem(first = false, last = i == day.operations.lastIndex)) {
+                        OperationRow(op, ::categoryLabel, ::initials, ::icon, ::accountName, ::accountColor, ::money) { onOpen(op.id) }
+                    }
                 }
             }
         }
@@ -349,7 +348,7 @@ private fun OperationRow(
             OperationType.INCOME -> IncomeColor
             OperationType.TRANSFER -> AccountColor
         }
-        Box(Modifier.size(36.dp).background(circle, CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).background(softGradient(circle), CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
             val catIcon = if (type == OperationType.TRANSFER) null else icon(op.categoryId)
             if (type == OperationType.TRANSFER) {
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = onCircle(circle), modifier = Modifier.size(20.dp))

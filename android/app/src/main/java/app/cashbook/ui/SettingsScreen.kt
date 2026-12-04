@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
@@ -23,7 +22,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -88,13 +86,14 @@ class SettingsItem(val title: String, val subtitle: String? = null, val onClick:
 fun SettingsScreen(title: String, items: List<SettingsItem>, onBack: (() -> Unit)?) {
     SettingsScaffold(title, onBack) {
         LazyColumn(Modifier.fillMaxSize()) {
-            items(items) { item ->
+            // Пункты — одной плашкой, без линий между ними.
+            itemsIndexed(items) { i, item ->
                 ListItem(
                     headlineContent = { Text(item.title) },
                     supportingContent = item.subtitle?.let { { Text(it) } },
-                    modifier = Modifier.clickable(onClick = item.onClick),
+                    colors = plaqueListColors(),
+                    modifier = Modifier.plaqueItem(first = i == 0, last = i == items.lastIndex).clickable(onClick = item.onClick),
                 )
-                HorizontalDivider()
             }
         }
     }
@@ -117,32 +116,35 @@ private fun SettingsScaffold(title: String, onBack: (() -> Unit)?, content: @Com
 @Composable
 fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onWidget: () -> Unit, onBack: () -> Unit) {
     SettingsScaffold("Внешний вид", onBack) {
-        Text("Тема", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(16.dp, 8.dp))
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (t in AppTheme.entries) {
-                FilterChip(selected = theme == t, onClick = { onTheme(t) }, label = { Text(t.title) })
+        Section {
+            Text("Тема", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp))
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (t in AppTheme.entries) {
+                    FilterChip(selected = theme == t, onClick = { onTheme(t) }, label = { Text(t.title) })
+                }
             }
         }
-        HorizontalDivider(Modifier.padding(top = 8.dp))
-        ListItem(
-            headlineContent = { Text("Виджет") },
-            supportingContent = { Text("Что видно на виджете «Баланс»") },
-            modifier = Modifier.clickable(onClick = onWidget),
-        )
-        HorizontalDivider()
-        val context = LocalContext.current
-        var cards by remember { mutableStateOf(AccountCards.enabled(context)) }
-        fun setCards(on: Boolean) {
-            cards = on
-            AccountCards.save(context, on)
+        Section {
+            ListItem(
+                headlineContent = { Text("Виджет") },
+                supportingContent = { Text("Что видно на виджете «Баланс»") },
+                colors = plaqueListColors(),
+                modifier = Modifier.clickable(onClick = onWidget),
+            )
+            val context = LocalContext.current
+            var cards by remember { mutableStateOf(AccountCards.enabled(context)) }
+            fun setCards(on: Boolean) {
+                cards = on
+                AccountCards.save(context, on)
+            }
+            ListItem(
+                headlineContent = { Text("Счета карточками") },
+                supportingContent = { Text("Эксперимент: на главной счета — карточки в ленте, листается по кругу") },
+                trailingContent = { Switch(checked = cards, onCheckedChange = ::setCards) },
+                colors = plaqueListColors(),
+                modifier = Modifier.clickable { setCards(!cards) },
+            )
         }
-        ListItem(
-            headlineContent = { Text("Счета карточками") },
-            supportingContent = { Text("Эксперимент: на главной счета — карточки в ленте, листается по кругу") },
-            trailingContent = { Switch(checked = cards, onCheckedChange = ::setCards) },
-            modifier = Modifier.clickable { setCards(!cards) },
-        )
-        HorizontalDivider()
     }
 }
 
@@ -170,25 +172,27 @@ fun ReminderScreen(onBack: () -> Unit) {
     }
 
     SettingsScaffold("Напоминание", onBack) {
-        ListItem(
-            headlineContent = { Text("Напоминать каждый день") },
-            supportingContent = { Text("«Запишите свои траты за сегодня»") },
-            trailingContent = { Switch(checked = enabled, onCheckedChange = null) },
-            modifier = Modifier.toggleable(value = enabled, role = Role.Switch) { on ->
-                if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !Reminder.permitted(context)) {
-                    permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else {
-                    save(on, time)
-                }
-            },
-        )
-        HorizontalDivider()
-        ListItem(
-            headlineContent = { Text("Время") },
-            supportingContent = { Text("%02d:%02d".format(time.hour, time.minute)) },
-            modifier = Modifier.clickable(enabled = enabled, onClickLabel = "Изменить время") { picking = true },
-        )
-        HorizontalDivider()
+        Section {
+            ListItem(
+                headlineContent = { Text("Напоминать каждый день") },
+                supportingContent = { Text("«Запишите свои траты за сегодня»") },
+                trailingContent = { Switch(checked = enabled, onCheckedChange = null) },
+                colors = plaqueListColors(),
+                modifier = Modifier.toggleable(value = enabled, role = Role.Switch) { on ->
+                    if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !Reminder.permitted(context)) {
+                        permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        save(on, time)
+                    }
+                },
+            )
+            ListItem(
+                headlineContent = { Text("Время") },
+                supportingContent = { Text("%02d:%02d".format(time.hour, time.minute)) },
+                colors = plaqueListColors(),
+                modifier = Modifier.clickable(enabled = enabled, onClickLabel = "Изменить время") { picking = true },
+            )
+        }
     }
 
     if (picking) {
@@ -250,8 +254,9 @@ fun AccountOrderScreen(dao: CashDao, onBack: () -> Unit) {
                             }
                         }
                     },
+                    colors = plaqueListColors(),
+                    modifier = Modifier.plaqueItem(first = i == 0, last = i == accs.lastIndex),
                 )
-                HorizontalDivider()
             }
         }
     }

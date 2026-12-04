@@ -14,6 +14,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -562,7 +564,12 @@ private val KEY_NAMES = mapOf('÷' to "Разделить", '×' to "Умнож�
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Keypad(modifier: Modifier, onClear: () -> Unit, onKey: (Char) -> Unit) {
-    Column(modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant)) {
+    // Скруглённый верх — клавиатура «выезжает» плашкой, как остальные блоки.
+    Column(
+        modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
         for (row in KEYS) {
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 for (k in row) {

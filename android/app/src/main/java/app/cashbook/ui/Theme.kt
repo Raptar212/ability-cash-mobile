@@ -1,7 +1,13 @@
 package app.cashbook.ui
 
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
@@ -9,7 +15,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.luminance
@@ -141,6 +149,39 @@ val ACCOUNT_COLOR_NAMES = listOf(
 
 /** ARGB цвета счёта: выбранный или из палитры по id — разные счета различаются и без настройки. */
 fun accountArgb(id: Long, color: Int?): Int = color ?: ACCOUNT_COLORS[Math.floorMod(id, ACCOUNT_COLORS.size.toLong()).toInt()]
+
+/** Мягкий градиент от цвета: сверху-слева чуть светлее, снизу-справа чуть темнее — цвет узнаётся. */
+fun softGradient(color: Color) =
+    Brush.linearGradient(listOf(lerp(color, Color.White, 0.12f), lerp(color, Color.Black, 0.15f)))
+
+/** Градиент акцентной плашки (баланс): бирюзовый контейнер, к низу растворяется в фоне. */
+@Composable
+fun accentGradient() = MaterialTheme.colorScheme.let {
+    Brush.linearGradient(listOf(it.primaryContainer, lerp(it.primaryContainer, it.surface, 0.45f)))
+}
+
+/** Фон плашек ([Section], [plaqueItem]): нейтральный контейнер с ~20% бирюзы — в гамме плашки «Баланс». */
+@Composable
+fun plaqueColor() = MaterialTheme.colorScheme.let { lerp(it.surfaceContainer, it.primaryContainer, 0.2f) }
+
+/**
+ * Строка ленивого списка как часть плашки (как [Section]): строки подряд сливаются в одну плашку,
+ * [first] — скруглённый верх и отступ сверху, [last] — скруглённый низ и отступ снизу.
+ */
+@Composable
+fun Modifier.plaqueItem(first: Boolean, last: Boolean): Modifier {
+    val top = if (first) 20.dp else 0.dp
+    val bottom = if (last) 20.dp else 0.dp
+    val shape = RoundedCornerShape(top, top, bottom, bottom)
+    // Поля — как у Section: 8dp по бокам, 4dp между плашками.
+    return padding(start = 8.dp, end = 8.dp, top = if (first) 4.dp else 0.dp, bottom = if (last) 4.dp else 0.dp)
+        .clip(shape)
+        .background(plaqueColor())
+}
+
+/** Пункт списка на плашке: без своего фона (у ListItem он сплошной и закрыл бы плашку). */
+@Composable
+fun plaqueListColors() = ListItemDefaults.colors(containerColor = Color.Transparent)
 
 /** Цвет суммы дохода в ленте — зелёный, читаемый на светлом и тёмном фоне. */
 @Composable
