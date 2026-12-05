@@ -85,9 +85,10 @@ fun rateFrom(e: Exchange, fromCode: String): Rate =
 
 /**
  * Заданный на плашке «Баланс» курс пары [fromCode] → [toCode]. [rates] — «1 код = value базовой» (×10000),
- * [base] — базовая валюта (её курс 1). null — у какой-то из валют курс не задан.
+ * [base] — базовая валюта (её курс 1). null — у какой-то из валют курс не задан (одна и та же валюта — 1).
  */
 fun presetRate(rates: Map<String, Long>, base: String, fromCode: String, toCode: String): Rate? {
+    if (fromCode == toCode) return Rate(perFrom = true, value = 10000L) // 1 к 1, курс не нужен
     fun inBase(code: String) = if (code == base) 10000L else rates[code]?.takeIf { it > 0 }
     val from = inBase(fromCode) ?: return null
     val to = inBase(toCode) ?: return null

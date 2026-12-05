@@ -571,17 +571,27 @@ private fun Converter(codes: List<String>, base: String, rates: Map<String, Long
     var editedTop by remember { mutableStateOf(true) } // в какую строку вводили
     val (src, dst) = if (editedTop) top to bottom else bottom to top
     val amount = runCatching { Money.parse(text) }.getOrNull()?.takeIf { it >= 0 }
-    val result = amount?.let { a -> presetRate(rates, base, src, dst)?.let { convert(a, it, precisions[dst] ?: 2) } }
-    val other = result?.let(::toExpr) ?: if (amount == null) "" else "нет курса"
+    val rate = presetRate(rates, base, src, dst)
+    val result = amount?.let { a -> rate?.let { convert(a, it, precisions[dst] ?: 2) } }
+    val other = result?.let(::toExpr).orEmpty() // в поле — только число: правка поля даёт новый ввод
+    // Почему пусто — подписью под полем, а не текстом в нём.
+    val note = when {
+        amount == null -> null
+        rate == null -> "нет курса"
+        result == null -> "слишком большая сумма"
+        else -> null
+    }
     Text("Конвертер", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
     @Composable
     fun line(code: String, value: String, editable: Boolean, onCode: (String) -> Unit, onValue: () -> Unit) {
+        val hint = if (editable) null else note
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = value,
                 onValueChange = { text = it; onValue() },
                 singleLine = true,
                 isError = editable && amount == null && text.isNotEmpty(),
+                supportingText = hint?.let { { Text(it) } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.weight(1f),
             )

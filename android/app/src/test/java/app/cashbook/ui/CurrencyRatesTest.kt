@@ -16,12 +16,16 @@ class CurrencyRatesTest {
         assertEquals(Rate(perFrom = true, value = Money.parse("1.0843")), presetRate(rates, "UAH", "EUR", "USD"))
         assertNull(presetRate(rates, "UAH", "PLN", "UAH"))
         assertNull(presetRate(emptyMap(), "UAH", "USD", "UAH"))
+        // Одна валюта с обеих сторон — 1 к 1 и без заданного курса.
+        assertEquals(Rate(perFrom = true, value = Money.parse("1")), presetRate(emptyMap(), "UAH", "PLN", "PLN"))
     }
 
     /** Заданный курс пересчитывает сумму как курс из прошлой операции. */
     @Test fun presetRateConverts() {
         val r = presetRate(rates, "UAH", "UAH", "USD")!!
         assertEquals(Money.parse("100"), convert(Money.parse("4150"), r, 2))
+        // Переполнение — null (в конвертере это «слишком большая сумма», а не «нет курса»).
+        assertNull(convert(Money.parse("99999999999999"), presetRate(rates, "UAH", "USD", "UAH")!!, 2))
     }
 
     /** Валюты в порядке пользователя; новые — в конце, в прежнем порядке. */
