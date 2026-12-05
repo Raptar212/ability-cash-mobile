@@ -16,7 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 
 /**
- * Миграции 1 → 2 → 3 → 4 на файле, собранном ровно по `schemas/…/1.json` (схема, hash, user_version):
+ * Миграции 1 → 2 → 3 → 4 → 5 на файле, собранном ровно по `schemas/…/1.json` (схема, hash, user_version):
  * обновление приложения поверх старой базы и импорт старой копии.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -69,6 +69,9 @@ class MigrationTest {
         val category = dao().allCategories().first().single()
         assertEquals("Продукты", category.name) // засев не дублирует дерево
         assertNull(category.icon) // v4: иконка не выбрана — инициалы
+        // v5: главная не отмечена (берётся первая по id), порядок по id, курсов нет.
+        assertTrue(dao().currencies().first().none { it.main || it.position != 0 })
+        assertTrue(dao().rates().first().isEmpty())
     }
 
     /** Каждая прошлая схема (все `N.json`, кроме текущей) — в [Backup.OLD_HASHES]: новая версия не забудет прежнюю. */
@@ -84,7 +87,7 @@ class MigrationTest {
     @Test fun appUpdateMigratesV1Database() {
         createV1(ctx.getDatabasePath(AppDatabase.NAME))
         assertV1DataMigrated()
-        assertEquals(4, AppDatabase.get(ctx).openHelper.readableDatabase.version)
+        assertEquals(5, AppDatabase.get(ctx).openHelper.readableDatabase.version)
     }
 
     @Test fun v1CopyIsAcceptedAndMigratedOnRestore() {

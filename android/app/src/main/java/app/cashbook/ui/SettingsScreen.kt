@@ -70,34 +70,6 @@ object AccountOrder {
     }
 }
 
-/**
- * Плашка «Баланс»: порядок валют (коды) и курсы к базовой валюте для подстановки в обмен и
- * валютный расход — «1 код = value базовой», value ×10000. Хранится на телефоне, не в базе.
- */
-object CurrencyPrefs {
-    private fun prefs(context: Context) = context.getSharedPreferences("currencies", Context.MODE_PRIVATE)
-
-    fun order(context: Context): List<String> =
-        prefs(context).getString("order", "").orEmpty().split(',').filter { it.isNotEmpty() }
-
-    fun rates(context: Context): Map<String, Long> =
-        prefs(context).getString("rates", "").orEmpty().split(',').mapNotNull {
-            val (code, v) = it.split('=').takeIf { p -> p.size == 2 } ?: return@mapNotNull null
-            v.toLongOrNull()?.takeIf { r -> r > 0 }?.let { r -> code to r }
-        }.toMap()
-
-    fun save(context: Context, order: List<String>, rates: Map<String, Long>) {
-        prefs(context).edit()
-            .putString("order", order.joinToString(","))
-            .putString("rates", rates.entries.joinToString(",") { "${it.key}=${it.value}" })
-            .apply()
-    }
-
-    /** [codes] в порядке [order]; не упомянутые — в конце, в прежнем порядке. */
-    fun sort(codes: List<String>, order: List<String>): List<String> =
-        codes.sortedBy { order.indexOf(it).takeIf { i -> i >= 0 } ?: Int.MAX_VALUE }
-}
-
 /** Счета в порядке пользователя: порядок читается при входе экрана в композицию. */
 @Composable
 fun List<AccountBalance>.inUserOrder(): List<AccountBalance> {

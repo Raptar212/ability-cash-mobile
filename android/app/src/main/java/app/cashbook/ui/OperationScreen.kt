@@ -61,7 +61,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
@@ -119,6 +118,7 @@ fun OperationScreen(
         .collectAsState(initial = null)
     val categories by remember { dao.allCategories() }.collectAsState(initial = null)
     val currencies by remember { dao.currencies() }.collectAsState(initial = null)
+    val rates by remember { dao.rates() }.collectAsState(initial = null)
     val activeUnordered by remember { dao.balances() }.collectAsState(initial = emptyList()) // для смены счёта
     val active = activeUnordered.inUserOrder()
 
@@ -175,9 +175,10 @@ fun OperationScreen(
     // Счёт сменили в окне — операция уже новая по счёту, курс и вторая сумма нужны как обычно.
     val legacy = switched == null && editing != null && editing.type != OperationType.TRANSFER && editing.baseAmount == null
 
-    // Курс по умолчанию — заданный на плашке «Баланс», иначе из последней операции с этой парой валют
-    // (и заново при смене счёта).
-    val context = LocalContext.current
+    // Курс по умолчанию — заданный в окне «Валюты» (пара, иначе через главную), иначе из последней
+    // операции с этой парой валют (и заново при смене счёта).
+    val presets = rates ?: return
+    val main = currencies?.main()
     LaunchedEffect(amountAcc.currencyCode, secondCode) {
         if (secondCode == null || legacy || rateExpr.isNotEmpty()) return@LaunchedEffect
         // Правка — курс самой операции (стёрли вторую сумму — вернулись к нему), иначе последний.
@@ -186,7 +187,7 @@ fun OperationScreen(
             val second = if (e.type == OperationType.TRANSFER) e.incomeAmount else e.baseAmount
             second?.let { rateOf(e.expenseAmount ?: e.incomeAmount!!, it) }
         }
-        val preset = base?.let { presetRate(CurrencyPrefs.rates(context), it.code, amountAcc.currencyCode, secondCode) }
+        val preset = main?.let { pairRate(presets, it.code, amountAcc.currencyCode, secondCode) }
         val last = own ?: preset ?: dao.lastExchange(amountAcc.currencyCode, secondCode)?.let { rateFrom(it, amountAcc.currencyCode) }
         if (rateExpr.isNotEmpty()) return@LaunchedEffect // пока грузили, ввели руками
         if (last != null) {

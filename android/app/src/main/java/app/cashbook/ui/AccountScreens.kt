@@ -16,6 +16,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -55,7 +57,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** Форма счёта: [accountId] = 0 — новый счёт. Валюту существующего счёта не меняем: суммы операций в ней. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AccountEditScreen(dao: CashDao, accountId: Long, onDone: () -> Unit) {
     val currencies by remember { dao.currencies() }.collectAsState(initial = emptyList())
@@ -67,6 +69,7 @@ fun AccountEditScreen(dao: CashDao, accountId: Long, onDone: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var confirmArchive by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
+    var pickCurrency by remember { mutableStateOf(false) } // «Другая…» — валюта из списка ISO
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(accountId, currencies) {
@@ -110,7 +113,7 @@ fun AccountEditScreen(dao: CashDao, accountId: Long, onDone: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
             Text("Валюта", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (c in currencies) {
                     FilterChip(
                         selected = d.currencyId == c.id,
@@ -118,6 +121,14 @@ fun AccountEditScreen(dao: CashDao, accountId: Long, onDone: () -> Unit) {
                         label = { Text(c.code) },
                         enabled = existing == null,
                     )
+                }
+                if (existing == null) FilterChip(selected = false, onClick = { pickCurrency = true }, label = { Text("Другая…") })
+            }
+            if (pickCurrency) {
+                IsoPickerDialog(currencies.map { it.code }.toSet(), onDismiss = { pickCurrency = false }) { iso ->
+                    pickCurrency = false
+                    // Валюта заводится в базе сразу — её видно и в окне «Валюты», даже если счёт не сохранят.
+                    scope.launch { draft = draft.copy(currencyId = dao.addCurrency(iso.code, iso.name, iso.precision)) }
                 }
             }
             errors.currency?.let { Text(it, color = MaterialTheme.colorScheme.error) }
