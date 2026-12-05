@@ -187,17 +187,28 @@ fun plaqueListColors() = ListItemDefaults.colors(containerColor = Color.Transpar
 @Composable
 fun incomeColor() = if (darkScheme()) Color(0xFF81C784) else Color(0xFF2E7D32)
 
+/** Убранные дубликаты (1.12.0) → оставшаяся похожая иконка: у статей с ними иконка не пропадает. */
+val ICON_ALIASES = mapOf(
+    "shopping-basket" to "shopping-cart", "capsule" to "tablets", "heart" to "health-check",
+    "clapperboard" to "film", "speaker" to "headphones", "smartphone" to "phone", "card-sim" to "phone",
+    "delivery-van" to "truck", "university" to "graduation-cap", "map" to "globe", "tax-rate" to "percent",
+    "coupon" to "tag", "coins" to "piggy-bank", "hand-coins" to "piggy-bank", "invoice" to "receipt",
+    "award" to "trophy", "star" to "trophy", "gavel" to "scale",
+)
+
 // Собранные иконки: путь разбирается один раз на слаг (вызывается только из UI-потока).
 private val iconCache = HashMap<String, ImageVector>()
 
 /**
  * Иконка статьи по слагу ([CATEGORY_ICON_PATHS]): обводка белым, цвет задаёт `tint` у `Icon`.
- * null — иконки нет или слаг неизвестен (убрали из набора): на кружке остаются инициалы.
+ * Слаг дубликата, убранного из набора, — иконка оставшейся похожей ([ICON_ALIASES]).
+ * null — иконки нет или слаг неизвестен: на кружке остаются инициалы.
  */
 fun categoryIcon(slug: String?): ImageVector? {
-    val paths = CATEGORY_ICON_PATHS[slug ?: return null] ?: return null
-    return iconCache.getOrPut(slug) {
-        ImageVector.Builder(slug, 24.dp, 24.dp, 24f, 24f).apply {
+    val key = ICON_ALIASES[slug] ?: slug ?: return null
+    val paths = CATEGORY_ICON_PATHS[key] ?: return null
+    return iconCache.getOrPut(key) {
+        ImageVector.Builder(key, 24.dp, 24.dp, 24f, 24f).apply {
             for (d in paths) {
                 addPath(
                     PathParser().parsePathString(d).toNodes(),
