@@ -17,4 +17,13 @@ class CategoryIconsTest {
         assertNull(categoryIcon(null))
         assertNull(categoryIcon("no-such-icon"))
     }
+
+    /** Убранный дубликат ведёт на иконку из набора, а сам из набора убран. */
+    @Test fun removedDuplicatesMapToKeptIcons() {
+        for ((old, kept) in ICON_ALIASES) {
+            assertNull(old, CATEGORY_ICON_PATHS[old])
+            assertNotNull(old, CATEGORY_ICON_PATHS[kept])
+            assertEquals(old, categoryIcon(kept), categoryIcon(old))
+        }
+    }
 }

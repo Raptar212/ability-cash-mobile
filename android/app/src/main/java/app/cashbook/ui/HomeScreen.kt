@@ -19,6 +19,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.luminance
@@ -44,6 +45,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.toMutableStateList
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +80,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
@@ -157,7 +170,6 @@ fun HomeScreen(
     onCategoryFeed: (Long) -> Unit, // долгий тап по статье — её лента (расход или доход)
     onNewAccount: () -> Unit,
     onDrop: (Node, Node) -> Unit,
-    onOperations: () -> Unit,
     onToday: (epochDay: Long) -> Unit,
     pulse: Set<Node> = emptySet(),
     onPulsed: () -> Unit = {},
@@ -200,15 +212,18 @@ fun HomeScreen(
         )
     }
 
-    val balanceByCurrency = balances.groupBy { it.currencyCode }.mapValues { (_, v) -> v.sumOf { it.balance } }
+    // Порядок валют и курсы — с плашки «Баланс» (тап по ней — окно настройки).
+    var currencyOrder by remember { mutableStateOf(CurrencyPrefs.order(context)) }
+    var editRates by remember { mutableStateOf(false) }
+    val byCode = balances.groupBy { it.currencyCode }.mapValues { (_, v) -> v.sumOf { it.balance } }
+    val balanceByCurrency = CurrencyPrefs.sort(byCode.keys.toList(), currencyOrder).associateWith { byCode.getValue(it) }
     fun expenses(r: Map<Long, Map<String, Long>>) = expenseTops.mapNotNull { r[it.id] }.flatMap { it.entries }
         .groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }
-    val expenseByCurrency = expenses(rolled)
     val dayExpenseByCurrency = expenses(remember(categories, daySums) { rollUp(categories, daySums) })
 
     // Перетаскивание: прямоугольники кружков в координатах корня → цель под пальцем.
     val bounds = remember { mutableStateMapOf<Node, Rect>() }
-    // Все размещённые копии кружка/карточки (в закольцованной ленте их бывает две): уходит одна —
+    // Все размещённые копии кружка/карточки (при пересборке ленты их бывает две): уходит одна —
     // цель броска берётся у оставшейся, а не пропадает до следующей раскладки.
     val copies = remember { HashMap<Node, LinkedHashMap<Any, Rect>>() }
     var drag by remember { mutableStateOf<Dragging?>(null) }
@@ -297,8 +312,8 @@ fun HomeScreen(
     fun cellModifier(cell: Cell, dragAfterLongPress: Boolean = false): Modifier {
         val node = cell.node
         val currentCell by rememberUpdatedState(cell) // сумма меняется — жест не перезапускается
-        // Свои границы: в закольцованной ленте у счёта бывает вторая копия (заготовка за краем) —
-        // её уход не стирает границы видимой карточки, перетаскивание начинается от своей.
+        // Свои границы: у счёта бывает вторая копия (ленту пересобирают) — её уход не стирает
+        // границы видимой карточки, перетаскивание начинается от своей.
         val mine = remember { arrayOfNulls<Rect>(1) }
         DisposableEffect(node) {
             onDispose {
@@ -375,7 +390,8 @@ fun HomeScreen(
     Scaffold(
         topBar = {
             Surface(tonalElevation = 3.dp) {
-                // Баланс и расходы за месяц/день — три отдельные плашки равной высоты; расходы — входы в ленты.
+                // Баланс и расходы за день — две плашки равной высоты; расходы за день — вход в ленту дня.
+                // Расходов за месяц здесь нет: месяц — вкладка «История».
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().height(IntrinsicSize.Min)
                         .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
@@ -388,14 +404,8 @@ fun HomeScreen(
                         Modifier.weight(1.3f), // длиннее сумм расходов
                         accent = true,
                         maxLines = 4,
-                    )
-                    // Плашка расходов — вход в ленту операций по месяцам (вместо значка календаря).
-                    HeaderValue(
-                        "Расходы за месяц",
-                        multi(expenseByCurrency, precisions, compact = false, sep = "\n"),
-                        Modifier.weight(1f),
-                        onClickLabel = "Операции за месяц",
-                        onClick = onOperations,
+                        onClickLabel = "Порядок валют и курсы",
+                        onClick = { editRates = true },
                     )
                     HeaderValue(
                         "Расходы за день",
@@ -453,12 +463,152 @@ fun HomeScreen(
         }
     }
 
+    if (editRates) {
+        CurrencyDialog(
+            balanceByCurrency.keys.toList(),
+            base = currencies.firstOrNull()?.code, // базовая — первая по id, как в окне операции
+            rates = remember { CurrencyPrefs.rates(context) },
+            precisions = precisions,
+            onDismiss = { editRates = false },
+        ) { order, rates ->
+            CurrencyPrefs.save(context, order, rates)
+            currencyOrder = order
+            editRates = false
+        }
+    }
+
     newCategory?.let { kind ->
         NameDialog(if (kind == CategoryKind.INCOME) "Новая статья дохода" else "Новая статья расхода", "", onDismiss = { newCategory = null }) { n ->
             newCategory = null
             scope.launch { dao.insertCategory(Category(name = n, kind = kind)) }
         }
     }
+}
+
+/**
+ * Окно плашки «Баланс»: порядок валют (↑↓) и курс каждой к базовой [base] — «1 $ = 41,5 ₴».
+ * Курс подставляется в обмен и валютный расход; пустое поле — курса нет (берётся из прошлой операции).
+ */
+@Composable
+private fun CurrencyDialog(
+    codes: List<String>,
+    base: String?,
+    rates: Map<String, Long>,
+    precisions: Map<String, Int>,
+    onDismiss: () -> Unit,
+    onSave: (order: List<String>, rates: Map<String, Long>) -> Unit,
+) {
+    val order = remember { codes.toMutableStateList() }
+    val texts = remember { mutableStateMapOf<String, String>().apply { rates.forEach { (c, v) -> put(c, toExpr(v)) } } }
+    // Пусто — курса нет; иначе число > 0 (не больше 4 знаков после запятой).
+    fun parsed(code: String): Long? = texts[code].orEmpty().trim().let { t ->
+        if (t.isEmpty()) 0L else runCatching { Money.parse(t) }.getOrNull()?.takeIf { it > 0 }
+    }
+    val rated = order.filter { it != base }
+    val valid = rated.all { parsed(it) != null }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Валюты") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for ((i, code) in order.withIndex()) key(code) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(symbol(code), style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(40.dp))
+                        if (base != null && code != base) {
+                            OutlinedTextField(
+                                value = texts[code].orEmpty(),
+                                onValueChange = { texts[code] = it },
+                                label = { Text("1 ${symbol(code)} = … ${symbol(base)}") },
+                                singleLine = true,
+                                isError = parsed(code) == null,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Text("базовая", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        }
+                        IconButton(enabled = i > 0, onClick = { order.add(i - 1, order.removeAt(i)) }) {
+                            Icon(Icons.Filled.KeyboardArrowUp, "Выше: $code")
+                        }
+                        IconButton(enabled = i < order.lastIndex, onClick = { order.add(i + 1, order.removeAt(i)) }) {
+                            Icon(Icons.Filled.KeyboardArrowDown, "Ниже: $code")
+                        }
+                    }
+                }
+                // Конвертер — по курсам из полей выше (и ещё не сохранённым).
+                if (base != null && order.size > 1) {
+                    val current = rated.mapNotNull { c -> parsed(c)?.takeIf { it > 0 }?.let { c to it } }.toMap()
+                    Converter(order, base, current, precisions)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = valid, onClick = {
+                // Курсы валют, которых сейчас нет на счетах, не теряются.
+                val kept = rates.filterKeys { it !in order }
+                onSave(order.toList(), kept + rated.mapNotNull { c -> parsed(c)?.takeIf { it > 0 }?.let { c to it } })
+            }) { Text("Сохранить") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
+}
+
+// Material «swap_vert» (Apache 2.0) — в базовом наборе иконок её нет.
+private val SwapVert = ImageVector.Builder("swap_vert", 24.dp, 24.dp, 24f, 24f).apply {
+    addPath(PathParser().parsePathString("M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z").toNodes(), fill = SolidColor(Color.Black))
+}.build()
+
+/**
+ * Конвертер окна «Валюты»: две строки «сумма + валюта»; ввод в одну — пересчёт во второй по курсам
+ * [rates] к базовой [base]. ⇅ — поменять валюты местами.
+ */
+@Composable
+private fun Converter(codes: List<String>, base: String, rates: Map<String, Long>, precisions: Map<String, Int>) {
+    // Как у Google: сверху первая небазовая валюта («1 $ = … ₴»), снизу базовая.
+    var top by remember { mutableStateOf(codes.first { it != base }) }
+    var bottom by remember { mutableStateOf(base) }
+    var text by remember { mutableStateOf("1") }
+    var editedTop by remember { mutableStateOf(true) } // в какую строку вводили
+    val (src, dst) = if (editedTop) top to bottom else bottom to top
+    val amount = runCatching { Money.parse(text) }.getOrNull()?.takeIf { it >= 0 }
+    val rate = presetRate(rates, base, src, dst)
+    val result = amount?.let { a -> rate?.let { convert(a, it, precisions[dst] ?: 2) } }
+    val other = result?.let(::toExpr).orEmpty() // в поле — только число: правка поля даёт новый ввод
+    // Почему пусто — подписью под полем, а не текстом в нём.
+    val note = when {
+        amount == null -> null
+        rate == null -> "нет курса"
+        result == null -> "слишком большая сумма"
+        else -> null
+    }
+    Text("Конвертер", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+    @Composable
+    fun line(code: String, value: String, editable: Boolean, onCode: (String) -> Unit, onValue: () -> Unit) {
+        val hint = if (editable) null else note
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = value,
+                onValueChange = { text = it; onValue() },
+                singleLine = true,
+                isError = editable && amount == null && text.isNotEmpty(),
+                supportingText = hint?.let { { Text(it) } },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+            )
+            var open by remember { mutableStateOf(false) }
+            Box(Modifier.width(112.dp)) { // одна ширина — поля строк ровные
+                TextButton(onClick = { open = true }) { Text("${symbol(code)} $code ▾") }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    for (c in codes) DropdownMenuItem(text = { Text("${symbol(c)} $c") }, onClick = { onCode(c); open = false })
+                }
+            }
+        }
+    }
+    line(top, if (editedTop) text else other, editedTop, { top = it }) { editedTop = true }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        IconButton(onClick = { val t = top; top = bottom; bottom = t }) { Icon(SwapVert, "Поменять валюты местами") }
+    }
+    line(bottom, if (editedTop) other else text, !editedTop, { bottom = it }) { editedTop = false }
 }
 
 @Composable
@@ -581,13 +731,7 @@ private fun SectionHeader(title: String, onAdd: (() -> Unit)?, addLabel: String)
     }
 }
 
-/** Середина «бесконечной» ленты: с неё начинаем, чтобы листать в обе стороны. */
-private const val LOOP_MIDDLE = Int.MAX_VALUE / 2
-
-/**
- * Счета карточками (эксперимент): видно две целиком и край третьей. Больше двух — лента
- * закольцована (листается в обе стороны без конца), иначе просто ряд.
- */
+/** Счета карточками (эксперимент): видно две целиком и край третьей; лента от первого счёта до последнего. */
 @Composable
 private fun Cards(
     title: String,
@@ -599,10 +743,7 @@ private fun Cards(
     cellModifier: @Composable (Cell) -> Modifier,
 ) = Section {
     SectionHeader(title, onAdd, "Новый счёт")
-    val n = cells.size
-    val loop = n > 2
-    // Первый видимый — первый счёт: середина, кратная числу счетов. Число счетов сменилось — заново.
-    val state = key(n) { rememberLazyListState(if (loop) LOOP_MIDDLE - LOOP_MIDDLE % n else 0) }
+    val state = rememberLazyListState()
     val width = (LocalConfiguration.current.screenWidthDp.dp - 32.dp) / 2.3f // экран − поля плашки и ленты
     LazyRow(
         state = state,
@@ -611,8 +752,7 @@ private fun Cards(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
     ) {
-        items(if (loop) Int.MAX_VALUE else n) { i ->
-            val c = cells[i % n]
+        items(cells) { c ->
             AccountCard(c, cellModifier(c).width(width), highlighted = c.node == hover, pulse = if (c.node in pulse) pulsePhase else null)
         }
     }

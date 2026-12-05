@@ -605,10 +605,6 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onNewAccount = { editing = 0L },
                                 onDrop = { from, to -> drop = encodeDrop(from, to) },
-                                onOperations = {
-                                    listMonth = YearMonth.now().toString()
-                                    listState.requestScrollToItem(0) // с главного — сверху; из правки — на прежнее место
-                                },
                                 onToday = { day ->
                                     listDay = day
                                     listMonth = YearMonth.from(LocalDate.ofEpochDay(day)).toString()

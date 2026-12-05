@@ -254,7 +254,7 @@ fun CategoryEditScreen(dao: CashDao, categoryId: Long, onDone: () -> Unit, onDel
                     // Шесть кружков на всю ширину, как цвета счёта; неполный ряд — слева.
                     Row(Modifier.fillMaxWidth()) {
                         for (slug in row) {
-                            val selected = slug == icon
+                            val selected = slug == (ICON_ALIASES[icon] ?: icon) // убранный дубликат — подсвечена замена
                             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                 Box(
                                     Modifier.size(48.dp)
