@@ -3,6 +3,7 @@ package app.cashbook.data
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
@@ -19,6 +20,47 @@ interface CashDao {
     @Insert suspend fun insertCurrency(currency: Currency): Long
     /** В порядке засева (как в `.cash`): первая — валюта по умолчанию для нового счёта. */
     @Query("SELECT * FROM currencies ORDER BY id") fun currencies(): Flow<List<Currency>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertCurrencyIfAbsent(currency: Currency): Long
+    @Query("SELECT COALESCE(MAX(position), 0) FROM currencies") suspend fun maxCurrencyPosition(): Int
+    @Query("SELECT id FROM currencies WHERE code = :code") suspend fun currencyId(code: String): Long?
+
+    /** Завести валюту (если её ещё нет) последней в порядке; id — новой или уже заведённой. */
+    @Transaction
+    suspend fun addCurrency(code: String, name: String, precision: Int): Long {
+        currencyId(code)?.let { return it }
+        return insertCurrencyIfAbsent(Currency(code = code, name = name, precision = precision, position = maxCurrencyPosition() + 1))
+    }
+
+    /** Отметить главной [id], с остальных отметка снимается. */
+    @Query("UPDATE currencies SET main = (id = :id)") suspend fun setMainCurrency(id: Long)
+
+    @Query("UPDATE currencies SET position = :position WHERE id = :id") suspend fun setCurrencyPosition(id: Long, position: Int)
+
+    /** Порядок валют — [ids] сверху вниз. */
+    @Transaction
+    suspend fun setCurrencyOrder(ids: List<Long>) = ids.forEachIndexed { i, id -> setCurrencyPosition(id, i) }
+
+    @Query(
+        """
+        SELECT f.code AS fromCode, t.code AS toCode, r.value AS value
+        FROM rates r JOIN currencies f ON f.id = r.fromId JOIN currencies t ON t.id = r.toId
+        """
+    )
+    fun rates(): Flow<List<PairRate>>
+
+    @Query("DELETE FROM rates WHERE (fromId = :a AND toId = :b) OR (fromId = :b AND toId = :a)")
+    suspend fun deleteRate(a: Long, b: Long)
+    @Insert suspend fun insertRate(rate: CurrencyRate)
+
+    /** Записать курсы пар одной транзакцией: прежний курс пары (любого направления) заменяется, value 0 — курс убран. */
+    @Transaction
+    suspend fun saveRates(changes: List<CurrencyRate>) {
+        for (r in changes) {
+            deleteRate(r.fromId, r.toId)
+            if (r.value > 0) insertRate(r)
+        }
+    }
 
     @Insert suspend fun insertAccount(account: Account): Long
     /** Счёт не удаляется (на него ссылаются операции) — только `archived = true`. */

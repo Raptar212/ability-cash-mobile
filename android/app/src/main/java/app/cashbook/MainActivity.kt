@@ -78,6 +78,8 @@ import app.cashbook.update.Outcome
 import app.cashbook.update.SelfUpdate
 import app.cashbook.update.Updates
 import app.cashbook.ui.WidgetSettingsScreen
+import app.cashbook.ui.CurrencyScreen
+import app.cashbook.ui.CurrencySettingsScreen
 import app.cashbook.widget.BalanceWidget
 import app.cashbook.ui.decodeDrop
 import app.cashbook.ui.encodeDrop
@@ -165,6 +167,8 @@ class MainActivity : ComponentActivity() {
                 var listDay by rememberSaveable { mutableStateOf<Long?>(null) } // лента одного дня (epochDay)
                 var charts by rememberSaveable { mutableStateOf(false) }
                 var widgetSettings by rememberSaveable { mutableStateOf(false) }
+                // Окно «Валюты» с плашки «Баланс»: "main" — кружки и конвертер, "settings" — его ⚙.
+                var currencyScreen by rememberSaveable { mutableStateOf<String?>(null) }
                 var categoriesKind by rememberSaveable { mutableStateOf<CategoryKind?>(null) } // экран «Статьи»
                 var editCategory by rememberSaveable { mutableStateOf<Long?>(null) } // форма статьи (✎ в её ленте)
                 var archive by rememberSaveable { mutableStateOf(false) }
@@ -297,6 +301,7 @@ class MainActivity : ComponentActivity() {
                 val month = listMonth
                 // Экран «Обновления» несохранённого ввода не держит — с него «Обновить» ставит сразу.
                 val home = !restoring && quickAdd == null && transferFrom == null && categoriesKind == null && !archive && !widgetSettings &&
+                    currencyScreen == null &&
                     accountId == null && editCategory == null && operation == null && opId == null && repeatOp == null && !charts && month == null
                 // Настройки и «Порядок счетов» тоже без несохранённого ввода — флаги settings/accountOrder
                 // сюда не входят: иначе «Обновить» на экране «Обновления» (открыт из настроек) не ставил бы сразу.
@@ -315,7 +320,7 @@ class MainActivity : ComponentActivity() {
                 // Нижняя панель — на корне вкладки и на лентах с главной (за день, счёта, статьи — подсвечена «Главная»);
                 // формы и разделы настроек — без неё.
                 val overlay = restoring || quickAdd != null || transferFrom != null || categoriesKind != null || archive ||
-                    updatesScreen || accountOrder || widgetSettings || accountId != null || editCategory != null ||
+                    updatesScreen || accountOrder || widgetSettings || currencyScreen != null || accountId != null || editCategory != null ||
                     operation != null || repeatOp != null || opId != null
                 val allOps = listAccount == null && listCategory == null && listDay == null
                 val tab = when {
@@ -407,6 +412,14 @@ class MainActivity : ComponentActivity() {
                             accountOrder -> {
                                 BackHandler { accountOrder = false }
                                 AccountOrderScreen(dao, onBack = { accountOrder = false })
+                            }
+                            currencyScreen == "settings" -> {
+                                BackHandler { currencyScreen = "main" }
+                                CurrencySettingsScreen(dao, onBack = { currencyScreen = "main" })
+                            }
+                            currencyScreen != null -> {
+                                BackHandler { currencyScreen = null }
+                                CurrencyScreen(dao, onBack = { currencyScreen = null }, onSettings = { currencyScreen = "settings" })
                             }
                             widgetSettings -> {
                                 BackHandler { widgetSettings = false }
@@ -610,6 +623,7 @@ class MainActivity : ComponentActivity() {
                                     listMonth = YearMonth.from(LocalDate.ofEpochDay(day)).toString()
                                     listState.requestScrollToItem(0)
                                 },
+                                onCurrencies = { currencyScreen = "main" },
                                 pulse = pulse,
                                 onPulsed = { pulse = emptySet() },
                             )

@@ -2,6 +2,7 @@ package app.cashbook.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.AutoMigration
 import androidx.room.Database
@@ -14,13 +15,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @Database(
-    entities = [Currency::class, Account::class, Category::class, Operation::class],
-    version = 4,
+    entities = [Currency::class, Account::class, Category::class, Operation::class, CurrencyRate::class],
+    version = 5,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), // + operations.baseAmount
         AutoMigration(from = 2, to = 3), // + accounts.color
         AutoMigration(from = 3, to = 4), // + categories.icon
+        AutoMigration(from = 4, to = 5), // + currencies.main, currencies.position, rates
     ],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -87,9 +89,45 @@ class SeedCallback(private val context: Context? = null) : RoomDatabase.Callback
             )
         }
         context?.let { ctx ->
+            importLegacyCurrencyPrefs(db, ctx.getSharedPreferences("currencies", Context.MODE_PRIVATE))
             seedCategories(db) { ctx.assets.open("categories.json").bufferedReader().use { it.readText() } }
         }
     }
+}
+
+/**
+ * До схемы 5 порядок валют и курсы к первой по id жили в SharedPreferences «currencies»
+ * (`order` — коды через запятую, `rates` — `код=value`). Переносятся в базу один раз, в транзакции;
+ * после — ключи удаляются. Не упомянутые в порядке валюты — в конце, по id.
+ */
+fun importLegacyCurrencyPrefs(db: SupportSQLiteDatabase, prefs: SharedPreferences) {
+    val rates = prefs.getString("rates", null)
+    val order = prefs.getString("order", null)
+    if (rates == null && order == null) return
+    val codes = order.orEmpty().split(',').filter { it.isNotEmpty() }
+    db.beginTransaction()
+    try {
+        for (item in rates.orEmpty().split(',')) {
+            val (code, v) = item.split('=').takeIf { it.size == 2 } ?: continue
+            val value = v.toLongOrNull()?.takeIf { it > 0 } ?: continue
+            db.execSQL(
+                """
+                INSERT OR IGNORE INTO rates (fromId, toId, value)
+                SELECT f.id, b.id, ? FROM currencies f, (SELECT id FROM currencies ORDER BY id LIMIT 1) b
+                WHERE f.code = ? AND f.id <> b.id
+                """,
+                arrayOf<Any>(value, code),
+            )
+        }
+        if (codes.isNotEmpty()) {
+            db.execSQL("UPDATE currencies SET position = ? + id", arrayOf<Any>(codes.size))
+            codes.forEachIndexed { i, code -> db.execSQL("UPDATE currencies SET position = ? WHERE code = ?", arrayOf<Any>(i, code)) }
+        }
+        db.setTransactionSuccessful()
+    } finally {
+        db.endTransaction()
+    }
+    prefs.edit().remove("rates").remove("order").commit()
 }
 
 /** Дерево статей `{"income": [...], "expense": [...]}`, узел — `{"name", "children"}`. [json] читается, только если таблица пуста. */

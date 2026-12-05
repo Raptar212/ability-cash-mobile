@@ -25,6 +25,7 @@ object Backup {
         "4b7a3e4e33d5dc75326ef59553f87f20", // v1
         "9eedd01f20d3d1abb1ce7f9a12214d13", // v2
         "563b7567e5c8e043aad00aad895ddec7", // v3
+        "36db5c25089e903b255264853fa04ed5", // v4
     )
 
     /** Hash схемы Room — копия подходит, если он совпадает с рабочей базой или есть в [OLD_HASHES]. */

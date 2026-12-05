@@ -1,5 +1,6 @@
 package app.cashbook.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -15,11 +16,30 @@ data class Currency(
     val code: String,
     val name: String,
     val precision: Int = 2,
+    /** Главная в окне «Валюты» — точка отсчёта курсов; не отмечена ни одна — первая по id. На `baseAmount` не влияет. */
+    @ColumnInfo(defaultValue = "0") val main: Boolean = false,
+    /** Порядок на плашке «Баланс» и в окне «Валюты» (равные — по id). */
+    @ColumnInfo(defaultValue = "0") val position: Int = 0,
 ) {
     init {
         require(precision in 0..4) { "Точность валюты вне 0..4: $precision" }
     }
 }
+
+/** Курс пары, заданный пользователем: «1 from = value to» (×10000). Обратный — 1/value, отдельной строки нет. */
+@Entity(
+    tableName = "rates",
+    primaryKeys = ["fromId", "toId"],
+    foreignKeys = [
+        ForeignKey(entity = Currency::class, parentColumns = ["id"], childColumns = ["fromId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = Currency::class, parentColumns = ["id"], childColumns = ["toId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("toId")],
+)
+data class CurrencyRate(val fromId: Long, val toId: Long, val value: Long)
+
+/** Курс пары по кодам валют — «1 fromCode = value toCode» (×10000). */
+data class PairRate(val fromCode: String, val toCode: String, val value: Long)
 
 @Entity(
     tableName = "accounts",

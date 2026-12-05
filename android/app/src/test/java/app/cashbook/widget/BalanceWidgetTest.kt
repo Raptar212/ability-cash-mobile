@@ -32,7 +32,7 @@ class BalanceWidgetTest {
 
     @Test fun precisionAndNegativePerCurrency() {
         val c = widgetContent(WidgetSettings(), listOf(acc(1, "UAH", "1000,5"), acc(3, "UAH", "-200"), acc(4, "JPY", "15", 0)), emptyMap(), precisions)
-        assertEquals(listOf("800,50 ₴", "15 JPY"), plain(c.totals)?.lines())
+        assertEquals(listOf("800,50 ₴", "15 ¥"), plain(c.totals)?.lines()) // знак — из списка ISO
     }
 
     @Test fun hiddenCurrenciesSelectedAccountsAndExpenses() {
