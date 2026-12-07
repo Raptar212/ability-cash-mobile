@@ -14,6 +14,7 @@ import app.cashbook.R
 import app.cashbook.data.AppDatabase
 import app.cashbook.data.Backup
 import app.cashbook.ui.AccountOrder
+import app.cashbook.ui.Kopecks
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -35,6 +36,7 @@ class BalanceWidget : AppWidgetProvider() {
                     .groupBy({ it.currencyCode }, { it.amount })
                     .mapValues { it.value.sum() }
                 val precisions = dao.currencies().first().associate { it.code to it.precision }
+                Kopecks.load(context) // процесс мог подняться ради виджета, без MainActivity
                 val settings = WidgetSettings.load(context)
                 val views = views(context, widgetContent(settings, AccountOrder.sort(dao.balances().first(), AccountOrder.load(context)) { it.accountId }, expenses, precisions), settings.theme)
                 for (id in ids) manager.updateAppWidget(id, views)

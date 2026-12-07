@@ -537,7 +537,7 @@ private fun AmountLine(
         // Итог выражения, пока в нём есть действие: «= 18,50».
         if (expr.any { it in Calc.OPS }) {
             Text(
-                "= " + (Calc.eval(expr, precision)?.let { fmt(it, precision) } ?: "?"),
+                "= " + (Calc.eval(expr, precision)?.let { fmt(it, precision, exact = true) } ?: "?"),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
