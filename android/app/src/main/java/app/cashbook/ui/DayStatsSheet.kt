@@ -1,7 +1,10 @@
 package app.cashbook.ui
 
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -55,20 +58,22 @@ fun DayStatsSheet(dao: CashDao, date: Long, tab: Int, onTab: (Int) -> Unit, onOp
                 Tab(selected = tab == i, onClick = { onTab(i) }, text = { Text(title, maxLines = 1) })
             }
         }
-        LazyColumn(Modifier.fillMaxWidth()) {
+        // Шторка не отступает от кнопочной навигации — иначе нижняя строка уходит под кнопки.
+        LazyColumn(Modifier.fillMaxWidth(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             when (tab) {
                 0 -> {
                     items(dayNet(totals, order, currencies.main()?.code, precisions)) { StatRow(it.code, it.text, colorOf(it.sign)) }
                     item { Note("Доходы минус расходы по каждой валюте, без пересчёта") }
                 }
                 1 -> {
+                    val zero = currencies.main()?.let { "0 ${symbol(it.code)}" } ?: "0"
                     item {
                         val income = daySide(totals, expense = false, order, precisions)
-                        StatRow("Доходы", income ?: "0", colorOf(if (income == null) 0 else 1))
+                        StatRow("Доходы", income ?: zero, colorOf(if (income == null) 0 else 1))
                     }
                     item {
                         val expense = daySide(totals, expense = true, order, precisions)
-                        StatRow("Расходы", expense ?: "0", colorOf(if (expense == null) 0 else -1))
+                        StatRow("Расходы", expense ?: zero, colorOf(if (expense == null) 0 else -1))
                     }
                     item { Note("Только доходы и расходы; переводы и обмен — на вкладке «Переводы»") }
                     items(regular, key = { it.id }) { op -> OperationRow(op, labels) { onOpen(op.id) } }

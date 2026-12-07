@@ -377,12 +377,15 @@ fun dayNet(sums: List<DaySum>, order: List<String>, main: String?, precisions: M
 
 /**
  * Доходы ([expense] false) или расходы за день по валютам в порядке [order], валюта на строку:
- * «+900,00 ₴», «−400,18 ₴\n−10,00 $»; ничего — null.
+ * «+900,00 ₴», «−400,18 ₴\n−10,00 $». Как в [dayNet], валюта, чья сумма показывается нулём
+ * («Без копеек», −0,18), отбрасывается; ничего не осталось — null.
  */
 fun daySide(sums: List<DaySum>, expense: Boolean, order: List<String>, precisions: Map<String, Int>): String? {
     val byCode = sums.filter { it.expense == expense }.groupBy { it.currencyCode }.mapValues { (_, v) -> v.sumOf { it.amount } }
-    if (byCode.isEmpty()) return null
     val sign = if (expense) "−" else "+"
     return byCode.entries.sortedBy { rank(order, it.key) }
-        .joinToString("\n") { (code, v) -> "$sign${fmt(v, precisions[code] ?: 2)} ${symbol(code)}" }
+        .map { (code, v) -> code to fmt(v, precisions[code] ?: 2) }
+        .filter { (_, shown) -> shown == "—" || shown.any { it in '1'..'9' } }
+        .joinToString("\n") { (code, shown) -> "$sign$shown ${symbol(code)}" }
+        .ifEmpty { null }
 }
