@@ -1,6 +1,7 @@
 package app.cashbook.ui
 
 import android.os.SystemClock
+import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -114,9 +115,32 @@ fun onCircle(color: Color) = if (color == AccountColor) Color(0xFF3D2A00) else C
 
 private val BubbleSize = 56.dp
 
-/** Формат для экрана: минус — «−» (U+2212, шириной с «+»), вне диапазона `Money.format` — «—». */
-fun fmt(amount: Long, precision: Int): String =
-    runCatching { Money.format(amount, precision).replace('-', '−') }.getOrDefault("—")
+/**
+ * «Без копеек» (Настройки → Внешний вид): суммы на экранах и в виджете — целыми, с округлением.
+ * Только показ: в базе и при вводе копейки остаются. Хранится в SharedPreferences `app`;
+ * [hidden] — состояние Compose, переключение сразу перерисовывает экраны.
+ */
+object Kopecks {
+    var hidden by mutableStateOf(false)
+
+    private fun prefs(context: Context) = context.getSharedPreferences("app", Context.MODE_PRIVATE)
+
+    fun load(context: Context) {
+        hidden = prefs(context).getBoolean("hide_kopecks", false)
+    }
+
+    fun save(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("hide_kopecks", on).apply()
+        hidden = on
+    }
+}
+
+/**
+ * Формат для экрана: минус — «−» (U+2212, шириной с «+»), вне диапазона `Money.format` — «—».
+ * При [Kopecks.hidden] — без дробной части; [exact] — всё равно с копейками (итог калькулятора при вводе).
+ */
+fun fmt(amount: Long, precision: Int, exact: Boolean = false): String =
+    runCatching { Money.format(amount, if (Kopecks.hidden && !exact) 0 else precision).replace('-', '−') }.getOrDefault("—")
 
 /** «1 234 ₴ · 20 $»; пусто — «0». [precisions] — точность по коду валюты, [sep] — между валютами. */
 fun multi(sums: Map<String, Long>?, precisions: Map<String, Int>, compact: Boolean, sep: String = " · "): String {
@@ -185,7 +209,7 @@ fun HomeScreen(
     }.withInitials()
     val accountCells = balances.inUserOrder().map {
         // На кружке счёта — знак его валюты (₴, $, €; прочие — код): различает счета по валюте, имя — подпись.
-        // Карточка — в цвете счёта и с копейками (остаток крупно); кружок — общий жёлтый.
+        // Карточка — в цвете счёта и с копейками, если не включено «Без копеек» (остаток крупно); кружок — общий жёлтый.
         Cell(
             Node(NodeKind.ACCOUNT, it.accountId), it.name,
             "${fmt(it.balance, if (cards) it.precision else 0)} ${symbol(it.currencyCode)}",

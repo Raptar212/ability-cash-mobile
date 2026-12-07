@@ -144,6 +144,17 @@ fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onWidget: () 
                 colors = plaqueListColors(),
                 modifier = Modifier.clickable { setCards(!cards) },
             )
+            fun setKopecks(on: Boolean) {
+                Kopecks.save(context, on)
+                BalanceWidget.refresh(context)
+            }
+            ListItem(
+                headlineContent = { Text("Без копеек") },
+                supportingContent = { Text("Суммы целыми, с округлением; в базе и при вводе копейки остаются") },
+                trailingContent = { Switch(checked = Kopecks.hidden, onCheckedChange = ::setKopecks) },
+                colors = plaqueListColors(),
+                modifier = Modifier.clickable { setKopecks(!Kopecks.hidden) },
+            )
         }
     }
 }

@@ -60,6 +60,7 @@ import app.cashbook.ui.ChartsScreen
 import app.cashbook.ui.CoinKeeperCsv
 import app.cashbook.ui.EditOperationScreen
 import app.cashbook.ui.HomeScreen
+import app.cashbook.ui.Kopecks
 import app.cashbook.ui.OperationScreen
 import app.cashbook.ui.RepeatOperationScreen
 import app.cashbook.ui.usesAccount
@@ -141,6 +142,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
         val importFile = File(cacheDir, "import.db")
+        Kopecks.load(this)
         Reminder.schedule(this) // будильник мог пропасть (принудительная остановка) — ставим заново
         setContent {
             // Тема из настроек; значки статус-бара — по ней, а не по системе.
