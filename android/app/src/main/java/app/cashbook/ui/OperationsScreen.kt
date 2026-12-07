@@ -282,9 +282,10 @@ class OpLabels(accounts: List<Account>, currencies: List<Currency>, categories: 
     private val initialsByTop = categories.filter { it.parentId == null }.groupBy { it.kind }.values
         .flatMap { tops -> tops.map { it.id }.zip(circleInitials(tops.map { it.name })) }.toMap()
 
+    /** Сумма в строке операции — всегда с копейками, даже при «Без копеек»: это запись, а не итог. */
     fun money(accountId: Long?, amount: Long?): String {
         val code = currencyOf[accountId] ?: "?"
-        return "${fmt(amount ?: 0, precisions[code] ?: 2)} ${symbol(code)}"
+        return "${fmt(amount ?: 0, precisions[code] ?: 2, exact = true)} ${symbol(code)}"
     }
 
     fun categoryLabel(id: Long?): String {

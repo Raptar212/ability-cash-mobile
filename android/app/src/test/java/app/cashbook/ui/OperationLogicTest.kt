@@ -240,4 +240,15 @@ class OperationLogicTest {
         assertEquals("−400,18 ₴\n−10,00 $\n−300,00 €", daySide(sums, expense = true, order, prec))
         assertNull(daySide(listOf(ds(true, "UAH", "1")), expense = false, order, prec))
     }
+
+    @Test fun daySideDropsCurrencyShownAsZeroWithoutKopecks() {
+        val sums = listOf(ds(true, "UAH", "0,18"), ds(true, "USD", "10"))
+        Kopecks.hidden = true
+        try {
+            assertEquals("−10 $", daySide(sums, expense = true, order, prec))
+            assertNull(daySide(sums.take(1), expense = true, order, prec))
+        } finally {
+            Kopecks.hidden = false
+        }
+    }
 }
