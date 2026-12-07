@@ -174,6 +174,24 @@ class BalanceTest {
         )
     }
 
+    @Test fun dayTotalsCountUncategorizedButNotTransfers() = runBlocking {
+        add(Operation(date = 10, expenseAccountId = card, expenseAmount = Money.parse("100"), categoryId = food))
+        add(Operation(date = 10, expenseAccountId = card, expenseAmount = Money.parse("0,18"))) // без статьи
+        add(Operation(date = 10, incomeAccountId = cash, incomeAmount = Money.parse("250"))) // без статьи
+        add(Operation(date = 10, expenseAccountId = card, expenseAmount = Money.parse("5"), incomeAccountId = cash, incomeAmount = Money.parse("5")))
+        add(Operation(date = 11, expenseAccountId = card, expenseAmount = Money.parse("999"), categoryId = food)) // другой день
+        add(Operation(date = 10, expenseAccountId = dollars, expenseAmount = Money.parse("10"), baseAmount = Money.parse("415"))) // в валюте счёта, не в базовой
+        add(Operation(date = 10, expenseAccountId = dollars, expenseAmount = Money.parse("2")))
+        assertEquals(
+            setOf(
+                listOf(10L, true, "UAH", Money.parse("100,18")),
+                listOf(10L, true, "USD", Money.parse("12")),
+                listOf(10L, false, "UAH", Money.parse("250")),
+            ),
+            dao.dayTotals(10, 10).first().map { listOf(it.date, it.expense, it.currencyCode, it.amount) }.toSet(),
+        )
+    }
+
     @Test fun baseAmountGoesToReportsInBaseCurrencyButNotToBalance() = runBlocking {
         add(Operation(date = 10, expenseAccountId = dollars, expenseAmount = Money.parse("10"), categoryId = food, baseAmount = Money.parse("415")))
         add(Operation(date = 10, expenseAccountId = dollars, expenseAmount = Money.parse("2"), categoryId = food)) // без пересчёта

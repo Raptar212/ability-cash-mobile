@@ -120,6 +120,24 @@ interface CashDao {
     fun daySums(from: Long, to: Long): Flow<List<DaySum>>
 
     /**
+     * Доходы и расходы по дням в валюте счёта, без пересчёта (`baseAmount` не берётся) и с операциями
+     * без статьи — для плашки «+/− за день» на главной; переводы не считаются.
+     */
+    @Query(
+        """
+        SELECT o.date AS date, (o.expenseAccountId IS NOT NULL) AS expense, c.code AS currencyCode,
+            SUM(COALESCE(o.expenseAmount, o.incomeAmount)) AS amount
+        FROM operations o
+        JOIN accounts a ON a.id = COALESCE(o.expenseAccountId, o.incomeAccountId)
+        JOIN currencies c ON c.id = a.currencyId
+        WHERE (o.expenseAccountId IS NULL OR o.incomeAccountId IS NULL)
+            AND o.date BETWEEN :from AND :to
+        GROUP BY o.date, expense, currencyCode
+        """,
+    )
+    fun dayTotals(from: Long, to: Long): Flow<List<DaySum>>
+
+    /**
      * Последняя операция с суммами в валютах [a] и [b] (в любом порядке) — обмен между счетами
      * или расход/доход с `baseAmount`. Источник курса для окна ввода.
      */

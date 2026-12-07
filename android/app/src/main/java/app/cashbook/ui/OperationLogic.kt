@@ -2,6 +2,7 @@ package app.cashbook.ui
 
 import app.cashbook.data.Category
 import app.cashbook.data.CategorySum
+import app.cashbook.data.DaySum
 import app.cashbook.data.Exchange
 import app.cashbook.data.Money
 import app.cashbook.data.Operation
@@ -11,6 +12,8 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.Collator
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.sign
 
 /** Кружок главного экрана: статья дохода, счёт или статья расхода. */
 enum class NodeKind { INCOME, ACCOUNT, EXPENSE }
@@ -349,4 +352,37 @@ object Calc {
         val sign = if ((n < 0) != (d < 0)) -1 else 1
         return if (twice >= Math.abs(d)) q + sign else q
     }
+}
+
+/** Строка «+/− за день» валюты [code]; [sign] 1 — доходов больше (зелёный), −1 — расходов (красный), 0 — серый. */
+data class NetLine(val code: String, val text: String, val sign: Int)
+
+/** Место валюты в порядке пользователя [order]; неизвестная — в конец. */
+private fun rank(order: List<String>, code: String) = order.indexOf(code).let { if (it < 0) Int.MAX_VALUE else it }
+
+/**
+ * Доходы − расходы за день по валюте счёта (без пересчёта), в порядке [order]. Знак и цвет — по
+ * показанному числу: с «Без копеек» −0,18 → ноль. Валюты с нулём не показываются; всё по нулям —
+ * одна серая строка «0» со знаком главной валюты [main].
+ */
+fun dayNet(sums: List<DaySum>, order: List<String>, main: String?, precisions: Map<String, Int>): List<NetLine> {
+    val net = sums.groupBy { it.currencyCode }.mapValues { (_, v) -> v.sumOf { if (it.expense) -it.amount else it.amount } }
+    val lines = net.entries.sortedBy { rank(order, it.key) }.mapNotNull { (code, v) ->
+        val shown = fmt(abs(v), precisions[code] ?: 2)
+        // «—» (вне диапазона формата) — не ноль: строка остаётся, сумма не пропадает молча.
+        if (shown != "—" && shown.none { it in '1'..'9' }) null else NetLine(code, "${if (v > 0) "+" else "−"}$shown ${symbol(code)}", v.sign)
+    }
+    return lines.ifEmpty { listOf(NetLine(main.orEmpty(), if (main == null) "0" else "0 ${symbol(main)}", 0)) }
+}
+
+/**
+ * Доходы ([expense] false) или расходы за день по валютам в порядке [order], валюта на строку:
+ * «+900,00 ₴», «−400,18 ₴\n−10,00 $»; ничего — null.
+ */
+fun daySide(sums: List<DaySum>, expense: Boolean, order: List<String>, precisions: Map<String, Int>): String? {
+    val byCode = sums.filter { it.expense == expense }.groupBy { it.currencyCode }.mapValues { (_, v) -> v.sumOf { it.amount } }
+    if (byCode.isEmpty()) return null
+    val sign = if (expense) "−" else "+"
+    return byCode.entries.sortedBy { rank(order, it.key) }
+        .joinToString("\n") { (code, v) -> "$sign${fmt(v, precisions[code] ?: 2)} ${symbol(code)}" }
 }
