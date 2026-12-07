@@ -59,6 +59,7 @@ import app.cashbook.ui.CategoryEditScreen
 import app.cashbook.ui.ChartsScreen
 import app.cashbook.ui.CoinKeeperCsv
 import app.cashbook.ui.EditOperationScreen
+import app.cashbook.ui.DayStatsSheet
 import app.cashbook.ui.HomeScreen
 import app.cashbook.ui.Kopecks
 import app.cashbook.ui.OperationScreen
@@ -166,7 +167,9 @@ class MainActivity : ComponentActivity() {
                 // Лента одного счёта / одной статьи расхода (тап по кружку); оба null — все операции.
                 var listAccount by rememberSaveable { mutableStateOf<Long?>(null) }
                 var listCategory by rememberSaveable { mutableStateOf<Long?>(null) }
-                var listDay by rememberSaveable { mutableStateOf<Long?>(null) } // лента одного дня (epochDay)
+                // Окно «Статистика за день» (epochDay): здесь, а не в HomeScreen — после правки операции оно снова открыто.
+                var dayStats by rememberSaveable { mutableStateOf<Long?>(null) }
+                var dayStatsTab by rememberSaveable { mutableStateOf(0) }
                 var charts by rememberSaveable { mutableStateOf(false) }
                 var widgetSettings by rememberSaveable { mutableStateOf(false) }
                 // Окно «Валюты» с плашки «Баланс»: "main" — кружки и конвертер, "settings" — его ⚙.
@@ -324,7 +327,7 @@ class MainActivity : ComponentActivity() {
                 val overlay = restoring || quickAdd != null || transferFrom != null || categoriesKind != null || archive ||
                     updatesScreen || accountOrder || widgetSettings || currencyScreen != null || accountId != null || editCategory != null ||
                     operation != null || repeatOp != null || opId != null
-                val allOps = listAccount == null && listCategory == null && listDay == null
+                val allOps = listAccount == null && listCategory == null
                 val tab = when {
                     overlay -> null
                     charts -> Tab.ANALYTICS
@@ -340,7 +343,6 @@ class MainActivity : ComponentActivity() {
                     search = null
                     listAccount = null
                     listCategory = null
-                    listDay = null
                     listMonth = if (to == Tab.HISTORY) YearMonth.now().toString() else null
                     if (to == Tab.HISTORY) listState.requestScrollToItem(0)
                 }
@@ -445,7 +447,6 @@ class MainActivity : ComponentActivity() {
                                         repeatOp = null
                                         listCategory = null
                                         listAccount = null // путь «лента счёта → + → форма → ✎»: не оставить чужой фильтр
-                                        listDay = null
                                         search = null
                                         listMonth = null
                                     },
@@ -498,12 +499,10 @@ class MainActivity : ComponentActivity() {
                                     listMonth = null
                                     listAccount = null
                                     listCategory = null
-                                    listDay = null
                                 }
                                 BackHandler { if (search != null) search = null else close() }
                                 val acc = listAccount
                                 val cat = listCategory
-                                val day = listDay
                                 OperationsScreen(
                                     dao,
                                     YearMonth.parse(month),
@@ -514,7 +513,6 @@ class MainActivity : ComponentActivity() {
                                     filter = when {
                                         acc != null -> OpsFilter.Account(acc)
                                         cat != null -> OpsFilter.Category(cat)
-                                        day != null -> OpsFilter.Day(day)
                                         else -> OpsFilter.All
                                     },
                                     // «+» на счёте — выбор статьи расхода, как с виджета.
@@ -606,29 +604,36 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
-                            else -> HomeScreen(
-                                dao,
-                                onAccount = {
-                                    listAccount = it
-                                    listMonth = YearMonth.now().toString()
-                                    listState.requestScrollToItem(0)
-                                },
-                                onCategoryFeed = {
-                                    listCategory = it
-                                    listMonth = YearMonth.now().toString()
-                                    listState.requestScrollToItem(0)
-                                },
-                                onNewAccount = { editing = 0L },
-                                onDrop = { from, to -> drop = encodeDrop(from, to) },
-                                onToday = { day ->
-                                    listDay = day
-                                    listMonth = YearMonth.from(LocalDate.ofEpochDay(day)).toString()
-                                    listState.requestScrollToItem(0)
-                                },
-                                onCurrencies = { currencyScreen = "main" },
-                                pulse = pulse,
-                                onPulsed = { pulse = emptySet() },
-                            )
+                            else -> {
+                                HomeScreen(
+                                    dao,
+                                    onAccount = {
+                                        listAccount = it
+                                        listMonth = YearMonth.now().toString()
+                                        listState.requestScrollToItem(0)
+                                    },
+                                    onCategoryFeed = {
+                                        listCategory = it
+                                        listMonth = YearMonth.now().toString()
+                                        listState.requestScrollToItem(0)
+                                    },
+                                    onNewAccount = { editing = 0L },
+                                    onDrop = { from, to -> drop = encodeDrop(from, to) },
+                                    onToday = { day ->
+                                        dayStats = day
+                                        dayStatsTab = 0
+                                    },
+                                    onCurrencies = { currencyScreen = "main" },
+                                    pulse = pulse,
+                                    onPulsed = { pulse = emptySet() },
+                                )
+                                dayStats?.let { day ->
+                                    DayStatsSheet(
+                                        dao, day, dayStatsTab, onTab = { dayStatsTab = it },
+                                        onOpen = { editOp = it }, onDismiss = { dayStats = null },
+                                    )
+                                }
+                            }
                         }
                     }
                     if (tab != null) BottomBar(tab, ::go)

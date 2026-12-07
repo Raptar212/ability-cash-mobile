@@ -65,7 +65,10 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.cashbook.data.Account
 import app.cashbook.data.CashDao
+import app.cashbook.data.Category
+import app.cashbook.data.Currency
 import app.cashbook.data.Operation
 import app.cashbook.data.OperationType
 import app.cashbook.data.type
@@ -82,8 +85,6 @@ sealed interface OpsFilter {
     data object All : OpsFilter
     data class Account(val id: Long) : OpsFilter
     data class Category(val id: Long) : OpsFilter
-    /** Все операции одного дня [date] (epochDay); месяц не переключается. */
-    data class Day(val date: Long) : OpsFilter
 }
 
 /**
@@ -144,14 +145,12 @@ fun OperationsScreen(
             OpsFilter.All -> true
             is OpsFilter.Account -> op.expenseAccountId == filter.id || op.incomeAccountId == filter.id
             is OpsFilter.Category -> op.categoryId?.let { topCategory(catById, it) == filter.id } == true
-            is OpsFilter.Day -> op.date == filter.date
         }
     }
     val title = when (filter) {
         OpsFilter.All -> "Операции"
         is OpsFilter.Account -> accountById[filter.id]?.name ?: ""
         is OpsFilter.Category -> catById[filter.id]?.name ?: ""
-        is OpsFilter.Day -> "Операции за день"
     }
     val days = remember(ops, currencyOf) { byDay(ops.orEmpty(), currencyOf) }
     val totals = remember(ops, currencyOf) { periodTotals(ops.orEmpty(), currencyOf) }
@@ -161,30 +160,7 @@ fun OperationsScreen(
         listState.requestScrollToItem(0)
     }
 
-    fun money(accountId: Long?, amount: Long?): String {
-        val code = currencyOf[accountId] ?: "?"
-        return "${fmt(amount ?: 0, precisions[code] ?: 2)} ${symbol(code)}"
-    }
-
-    fun categoryLabel(id: Long?): String {
-        val c = id?.let { catById[it] } ?: return "Без статьи"
-        val top = topCategory(catById, c.id)
-        return if (top == c.id) c.name else "${catById[top]?.name} › ${c.name}"
-    }
-
-    fun accountName(id: Long?) = id?.let { accountById[it]?.name } ?: "?"
-
-    // Инициалы кружков — те же, что на главном: считаются по ряду верхних статей своего вида.
-    val initialsByTop = remember(categories) {
-        categories.filter { it.parentId == null }.groupBy { it.kind }.values
-            .flatMap { tops -> tops.map { it.id }.zip(circleInitials(tops.map { it.name })) }.toMap()
-    }
-
-    fun initials(id: Long?) = id?.let { initialsByTop[topCategory(catById, it)] } ?: "—"
-
-    fun icon(id: Long?) = id?.let { catById[topCategory(catById, it)]?.icon }?.let(::categoryIcon)
-
-    fun accountColor(id: Long?) = id?.let { accountById[it] }?.let { Color(accountArgb(it.id, it.color)) }
+    val labels = remember(accounts, currencies, categories) { OpLabels(accounts, currencies, categories) }
 
     Scaffold(
         topBar = {
@@ -207,7 +183,7 @@ fun OperationsScreen(
                         onAdd?.let { IconButton(onClick = it) { Icon(Icons.Filled.Add, "Добавить операцию") } }
                     },
                 )
-                if (filter !is OpsFilter.Day && !searching) MonthSwitcher(month, onChange = ::go, pickable = true)
+                if (!searching) MonthSwitcher(month, onChange = ::go, pickable = true)
                 // Перевод с этого счёта — заметной кнопкой с подписью, а не значком в заголовке.
                 onTransfer?.let {
                     FilledTonalButton(onClick = it, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -267,7 +243,7 @@ fun OperationsScreen(
                 }
                 itemsIndexed(day.operations, key = { _, op -> op.id }) { i, op ->
                     Box(Modifier.plaqueItem(first = false, last = i == day.operations.lastIndex)) {
-                        OperationRow(op, ::categoryLabel, ::initials, ::icon, ::accountName, ::accountColor, ::money) { onOpen(op.id) }
+                        OperationRow(op, labels) { onOpen(op.id) }
                     }
                 }
             }
@@ -291,22 +267,49 @@ fun EmptyState(title: String, hint: String, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Подписи и суммы строки операции по справочникам: счета (с архивными), валюты, статьи.
+ * Общие для ленты операций и окна «Статистика за день».
+ */
+class OpLabels(accounts: List<Account>, currencies: List<Currency>, categories: List<Category>) {
+    private val accountById = accounts.associateBy { it.id }
+    private val catById = categories.associateBy { it.id }
+    private val currencyById = currencies.associateBy { it.id }
+    private val currencyOf = accounts.associate { a -> a.id to (currencyById[a.currencyId]?.code ?: "?") }
+    private val precisions = currencies.associate { it.code to it.precision }
+
+    // Инициалы кружков — те же, что на главном: считаются по ряду верхних статей своего вида.
+    private val initialsByTop = categories.filter { it.parentId == null }.groupBy { it.kind }.values
+        .flatMap { tops -> tops.map { it.id }.zip(circleInitials(tops.map { it.name })) }.toMap()
+
+    fun money(accountId: Long?, amount: Long?): String {
+        val code = currencyOf[accountId] ?: "?"
+        return "${fmt(amount ?: 0, precisions[code] ?: 2)} ${symbol(code)}"
+    }
+
+    fun categoryLabel(id: Long?): String {
+        val c = id?.let { catById[it] } ?: return "Без статьи"
+        val top = topCategory(catById, c.id)
+        return if (top == c.id) c.name else "${catById[top]?.name} › ${c.name}"
+    }
+
+    fun accountName(id: Long?) = id?.let { accountById[it]?.name } ?: "?"
+
+    fun initials(id: Long?) = id?.let { initialsByTop[topCategory(catById, it)] } ?: "—"
+
+    fun icon(id: Long?) = id?.let { catById[topCategory(catById, it)]?.icon }?.let(::categoryIcon)
+
+    fun accountColor(id: Long?) = id?.let { accountById[it] }?.let { Color(accountArgb(it.id, it.color)) }
+}
+
+/** Строка операции: кружок статьи (перевод — стрелка), название, счёт и комментарий, сумма своим цветом. */
 @Composable
-private fun OperationRow(
-    op: Operation,
-    categoryLabel: (Long?) -> String,
-    initials: (Long?) -> String,
-    icon: (Long?) -> ImageVector?,
-    accountName: (Long?) -> String,
-    accountColor: (Long?) -> Color?,
-    money: (Long?, Long?) -> String,
-    onClick: () -> Unit,
-) {
+fun OperationRow(op: Operation, labels: OpLabels, onClick: () -> Unit) {
     val type = op.type
     // Имя счёта — его цветом: в статье сразу видно, с какого счёта трата.
     fun AnnotatedString.Builder.account(id: Long?) {
-        val text = accountName(id)
-        accountColor(id)?.let { withStyle(SpanStyle(color = it)) { append(text) } } ?: append(text)
+        val text = labels.accountName(id)
+        labels.accountColor(id)?.let { withStyle(SpanStyle(color = it)) { append(text) } } ?: append(text)
     }
     val title = if (type == OperationType.TRANSFER) {
         buildAnnotatedString {
@@ -315,7 +318,7 @@ private fun OperationRow(
             account(op.incomeAccountId)
         }
     } else {
-        AnnotatedString(categoryLabel(op.categoryId))
+        AnnotatedString(labels.categoryLabel(op.categoryId))
     }
     val accountId = when (type) {
         OperationType.EXPENSE -> op.expenseAccountId
@@ -323,11 +326,11 @@ private fun OperationRow(
         OperationType.TRANSFER -> null
     }
     val amount = when (type) {
-        OperationType.EXPENSE -> "−" + money(op.expenseAccountId, op.expenseAmount)
-        OperationType.INCOME -> "+" + money(op.incomeAccountId, op.incomeAmount)
+        OperationType.EXPENSE -> "−" + labels.money(op.expenseAccountId, op.expenseAmount)
+        OperationType.INCOME -> "+" + labels.money(op.incomeAccountId, op.incomeAmount)
         OperationType.TRANSFER -> {
-            val out = money(op.expenseAccountId, op.expenseAmount)
-            val got = money(op.incomeAccountId, op.incomeAmount)
+            val out = labels.money(op.expenseAccountId, op.expenseAmount)
+            val got = labels.money(op.incomeAccountId, op.incomeAmount)
             if (out == got) out else "$out → $got"
         }
     }
@@ -349,13 +352,13 @@ private fun OperationRow(
             OperationType.TRANSFER -> AccountColor
         }
         Box(Modifier.size(36.dp).background(softGradient(circle), CircleShape).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-            val catIcon = if (type == OperationType.TRANSFER) null else icon(op.categoryId)
+            val catIcon = if (type == OperationType.TRANSFER) null else labels.icon(op.categoryId)
             if (type == OperationType.TRANSFER) {
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = onCircle(circle), modifier = Modifier.size(20.dp))
             } else if (catIcon != null) {
                 Icon(catIcon, null, tint = onCircle(circle), modifier = Modifier.size(20.dp))
             } else {
-                Text(initials(op.categoryId), color = onCircle(circle), style = MaterialTheme.typography.labelLarge)
+                Text(labels.initials(op.categoryId), color = onCircle(circle), style = MaterialTheme.typography.labelLarge)
             }
         }
         Column(Modifier.weight(1f)) {
@@ -370,7 +373,7 @@ private fun OperationRow(
             if (sub.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.Top) {
                     // Точка — рисунок, не символ: TalkBack не читает «чёрный круг» в каждой строке.
-                    accountColor(accountId)?.let { c ->
+                    labels.accountColor(accountId)?.let { c ->
                         Box(Modifier.padding(top = 4.dp, end = 6.dp).size(8.dp).background(c, CircleShape))
                     }
                     Text(

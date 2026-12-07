@@ -13,7 +13,11 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -189,7 +193,7 @@ fun HomeScreen(
     val categories by remember { dao.allCategories() }.collectAsState(initial = emptyList())
     val sums by remember { dao.categorySums(month.first, month.second) }.collectAsState(initial = emptyList())
     val today = remember { LocalDate.now().toEpochDay() }
-    val daySums by remember { dao.categorySums(today, today) }.collectAsState(initial = emptyList())
+    val dayTotals by remember { dao.dayTotals(today, today) }.collectAsState(initial = emptyList())
     val currencies by remember { dao.currencies() }.collectAsState(initial = emptyList())
     // Эксперимент «счета карточками» — читается при входе на главный (переключают в настройках).
     val context = LocalContext.current
@@ -221,9 +225,7 @@ fun HomeScreen(
     // Валюты на плашке «Баланс» — в порядке окна «Валюты» (тап по плашке — оно).
     val byCode = balances.groupBy { it.currencyCode }.mapValues { (_, v) -> v.sumOf { it.balance } }
     val balanceByCurrency = currencies.inOrder().map { it.code }.filter { it in byCode }.associateWith { byCode.getValue(it) }
-    fun expenses(r: Map<Long, Map<String, Long>>) = expenseTops.mapNotNull { r[it.id] }.flatMap { it.entries }
-        .groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }
-    val dayExpenseByCurrency = expenses(remember(categories, daySums) { rollUp(categories, daySums) })
+    val dayNetLines = dayNet(dayTotals, currencies.inOrder().map { it.code }, currencies.main()?.code, precisions)
 
     // Перетаскивание: прямоугольники кружков в координатах корня → цель под пальцем.
     val bounds = remember { mutableStateMapOf<Node, Rect>() }
@@ -394,7 +396,7 @@ fun HomeScreen(
     Scaffold(
         topBar = {
             Surface(tonalElevation = 3.dp) {
-                // Баланс и расходы за день — две плашки равной высоты; расходы за день — вход в ленту дня.
+                // Баланс и «+/− за день» — две плашки равной высоты; «+/− за день» — вход в ленту дня.
                 // Расходов за месяц здесь нет: месяц — вкладка «История».
                 Row(
                     Modifier.fillMaxWidth().statusBarsPadding().height(IntrinsicSize.Min)
@@ -404,18 +406,19 @@ fun HomeScreen(
                     // Баланс — акцентная плашка, крупнее и жирнее сумм расходов.
                     HeaderValue(
                         "Баланс",
-                        multi(balanceByCurrency, precisions, compact = false, sep = "\n"),
-                        Modifier.weight(1.3f), // длиннее сумм расходов
+                        AnnotatedString(multi(balanceByCurrency, precisions, compact = false, sep = "\n")),
+                        Modifier.weight(1.3f), // длиннее сумм за день
                         accent = true,
                         maxLines = 4,
                         onClickLabel = "Валюты и курсы",
                         onClick = onCurrencies,
                     )
                     HeaderValue(
-                        "Расходы за день",
-                        multi(dayExpenseByCurrency, precisions, compact = false, sep = "\n"),
+                        "+/− за день",
+                        netText(dayNetLines),
                         Modifier.weight(1f),
-                        onClickLabel = "Операции за сегодня",
+                        maxLines = 4, // строка на валюту, как у баланса
+                        onClickLabel = "Статистика за день",
                     ) { onToday(today) } // тот же день, что в сумме
                 }
             }
@@ -475,10 +478,24 @@ fun HomeScreen(
     }
 }
 
+/** Строки «+/− за день» своими цветами: плюс — зелёный, минус — красный, ноль — серый. */
+@Composable
+private fun netText(lines: List<NetLine>): AnnotatedString {
+    val plus = incomeColor()
+    val minus = MaterialTheme.colorScheme.error
+    val zero = MaterialTheme.colorScheme.onSurfaceVariant
+    return buildAnnotatedString {
+        lines.forEachIndexed { i, l ->
+            if (i > 0) append("\n")
+            withStyle(SpanStyle(color = if (l.sign > 0) plus else if (l.sign < 0) minus else zero)) { append(l.text) }
+        }
+    }
+}
+
 @Composable
 private fun HeaderValue(
     title: String,
-    value: String,
+    value: AnnotatedString,
     modifier: Modifier,
     accent: Boolean = false,
     maxLines: Int = 3,

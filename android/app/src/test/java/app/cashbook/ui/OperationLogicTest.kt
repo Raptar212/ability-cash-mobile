@@ -3,6 +3,7 @@ package app.cashbook.ui
 import app.cashbook.data.Category
 import app.cashbook.data.CategoryKind
 import app.cashbook.data.CategorySum
+import app.cashbook.data.DaySum
 import app.cashbook.data.Exchange
 import app.cashbook.data.Money
 import app.cashbook.data.Operation
@@ -201,5 +202,42 @@ class OperationLogicTest {
         assertEquals(listOf(1L, 2L, 3L, 4L), days[0].operations.map { it.id })
         assertEquals(mapOf("UAH" to m("17"), "USD" to m("2")), days[0].expenses) // доход не в счёт
         assertEquals(emptyMap<String, Long>(), days[1].expenses) // перевод — не расход
+    }
+
+    private fun ds(expense: Boolean, code: String, s: String) = DaySum(1, expense, code, m(s))
+    private val order = listOf("UAH", "USD", "EUR")
+    private val prec = mapOf("UAH" to 2, "USD" to 2, "EUR" to 2)
+
+    @Test fun dayNetSignPerCurrencyInUserOrder() {
+        val lines = dayNet(
+            listOf(ds(true, "USD", "10"), ds(false, "UAH", "650"), ds(true, "UAH", "400"), ds(true, "EUR", "5"), ds(false, "EUR", "5")),
+            order, "UAH", prec,
+        )
+        // EUR вышел в ноль — строки нет.
+        assertEquals(listOf(NetLine("UAH", "+250,00 ₴", 1), NetLine("USD", "−10,00 $", -1)), lines)
+    }
+
+    @Test fun dayNetZeroIsGreyInMainCurrency() {
+        assertEquals(listOf(NetLine("UAH", "0 ₴", 0)), dayNet(emptyList(), order, "UAH", prec))
+        assertEquals(listOf(NetLine("USD", "0 $", 0)), dayNet(listOf(ds(true, "UAH", "1"), ds(false, "UAH", "1")), order, "USD", prec))
+    }
+
+    @Test fun dayNetFollowsShownNumberWithoutKopecks() {
+        val tiny = listOf(ds(true, "UAH", "0,18"))
+        assertEquals(listOf(NetLine("UAH", "−0,18 ₴", -1)), dayNet(tiny, order, "UAH", prec))
+        Kopecks.hidden = true
+        try {
+            assertEquals(listOf(NetLine("UAH", "0 ₴", 0)), dayNet(tiny, order, "UAH", prec))
+            assertEquals(listOf(NetLine("UAH", "−1 ₴", -1)), dayNet(listOf(ds(true, "UAH", "0,5")), order, "UAH", prec))
+        } finally {
+            Kopecks.hidden = false
+        }
+    }
+
+    @Test fun daySideSplitsIncomeAndExpensePerCurrency() {
+        val sums = listOf(ds(false, "UAH", "900"), ds(true, "USD", "10"), ds(true, "UAH", "400,18"), ds(true, "EUR", "300"))
+        assertEquals("+900,00 ₴", daySide(sums, expense = false, order, prec))
+        assertEquals("−400,18 ₴\n−10,00 $\n−300,00 €", daySide(sums, expense = true, order, prec))
+        assertNull(daySide(listOf(ds(true, "UAH", "1")), expense = false, order, prec))
     }
 }
