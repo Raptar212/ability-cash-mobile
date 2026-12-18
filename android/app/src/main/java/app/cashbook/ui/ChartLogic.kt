@@ -4,6 +4,9 @@ import app.cashbook.data.Category
 import app.cashbook.data.CategoryKind
 import app.cashbook.data.CategorySum
 import app.cashbook.data.DaySum
+import app.cashbook.data.Operation
+import app.cashbook.data.OperationType
+import app.cashbook.data.type
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
@@ -42,6 +45,34 @@ fun slices(categories: List<Category>, sums: List<CategorySum>, kind: CategoryKi
             if (id == parent) Slice(id, NO_SUBCATEGORY, v, false, n) else Slice(id, byId[id]?.name ?: "?", v, id in withChildren, n)
         }
         .sortedByDescending { it.amount }
+}
+
+/** Сумма операции в отчётах, как в `CashDao.categorySums`: пересчитанная в базовую, иначе в валюте счёта. */
+fun reportAmount(op: Operation): Long = op.baseAmount ?: op.expenseAmount ?: op.incomeAmount!!
+
+/**
+ * Операции строки аналитики [sliceId] — те же, что в её сумме и числе из [slices]: вида [kind], в валюте
+ * [code] (пересчитанные — в базовой [baseCode], иначе в валюте счёта по [currencyOf]), без переводов.
+ * [parent] null — верхняя статья с подстатьями; иначе подстатья [parent] со своими, а [sliceId] == [parent] —
+ * только операции на самой [parent] («Без подстатьи»).
+ */
+fun sliceOperations(
+    ops: List<Operation>,
+    categories: List<Category>,
+    currencyOf: Map<Long, String>,
+    baseCode: String?,
+    kind: CategoryKind,
+    code: String,
+    sliceId: Long,
+    parent: Long?,
+): List<Operation> {
+    val byId = categories.associateBy { it.id }
+    return ops.filter { op ->
+        val cat = op.categoryId ?: return@filter false
+        if (op.type == OperationType.TRANSFER || byId[cat]?.kind != kind) return@filter false
+        val opCode = if (op.baseAmount != null) baseCode else currencyOf[op.expenseAccountId ?: op.incomeAccountId]
+        opCode == code && (if (parent == null) topCategory(byId, cat) else childUnder(byId, cat, parent)) == sliceId
+    }
 }
 
 /** Предок статьи [id] — прямой потомок [parent]; сама [parent] — [parent]; не под ней — null. */

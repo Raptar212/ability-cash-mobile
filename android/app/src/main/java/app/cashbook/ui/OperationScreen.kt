@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import app.cashbook.data.CategoryKind
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -142,13 +144,17 @@ fun OperationScreen(
     var saving by remember { mutableStateOf(false) }
     var commentFocused by remember { mutableStateOf(false) } // клавиатура открыта — калькулятор спрятан
     var switched by rememberSaveable { mutableStateOf<Long?>(null) } // счёт, выбранный в окне
+    var root by rememberSaveable { mutableStateOf<Long?>(null) } // верхняя статья, выбранная в окне
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val haptic = LocalHapticFeedback.current
 
     val type0 = dropType(initialFrom, initialTo)
-    val from = switched?.takeIf { type0 == OperationType.EXPENSE }?.let { Node(NodeKind.ACCOUNT, it) } ?: initialFrom
-    val to = switched?.takeIf { type0 == OperationType.INCOME }?.let { Node(NodeKind.ACCOUNT, it) } ?: initialTo
+    // Счёт и верхняя статья, выбранные в окне, заменяют свою сторону перетаскивания.
+    val from = switched?.takeIf { type0 == OperationType.EXPENSE }?.let { Node(NodeKind.ACCOUNT, it) }
+        ?: root?.takeIf { type0 == OperationType.INCOME }?.let { Node(NodeKind.INCOME, it) } ?: initialFrom
+    val to = switched?.takeIf { type0 == OperationType.INCOME }?.let { Node(NodeKind.ACCOUNT, it) }
+        ?: root?.takeIf { type0 == OperationType.EXPENSE }?.let { Node(NodeKind.EXPENSE, it) } ?: initialTo
 
     val accounts = balances?.associateBy { it.accountId } ?: return
     val cats = categories ?: return
@@ -379,6 +385,37 @@ fun OperationScreen(
                     }
                     error?.let {
                         Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+                    }
+                    // Верхние статьи того же вида, в порядке кружков главной: выбор другой сбрасывает подстатью.
+                    val rootKind = when (type) {
+                        OperationType.EXPENSE -> CategoryKind.EXPENSE
+                        OperationType.INCOME -> CategoryKind.INCOME
+                        OperationType.TRANSFER -> null
+                    }
+                    val roots = cats.filter { it.parentId == null && it.kind == rootKind }
+                    if (rootCategory != null && roots.size > 1) {
+                        // Открывается на текущей статье (слева — предыдущая), а не на первой из длинного ряда.
+                        val rootsState = rememberLazyListState(roots.indexOfFirst { it.id == rootCategory }.coerceAtLeast(0))
+                        LazyRow(
+                            Modifier.fillMaxWidth().padding(top = 4.dp),
+                            state = rootsState,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            item { Box(Modifier.padding(start = 8.dp)) }
+                            items(roots, key = { it.id }) { c ->
+                                FilterChip(
+                                    selected = c.id == rootCategory,
+                                    onClick = {
+                                        if (c.id != rootCategory) {
+                                            root = c.id
+                                            // Вернулись к статье операции — её подстатья снова выбрана, иначе подстатьи нет.
+                                            categoryId = seed?.categoryId?.takeIf { topCategory(cats.associateBy { it.id }, it) == c.id }
+                                        }
+                                    },
+                                    label = { Text(c.name) },
+                                )
+                            }
+                        }
                     }
                     if (subs.isNotEmpty()) {
                         LazyRow(

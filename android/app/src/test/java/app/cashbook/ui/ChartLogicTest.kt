@@ -5,6 +5,9 @@ import app.cashbook.data.CategoryKind
 import app.cashbook.data.CategorySum
 import app.cashbook.data.DaySum
 import app.cashbook.data.Money
+import app.cashbook.data.Operation
+import app.cashbook.data.OperationType
+import app.cashbook.data.type
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDate
@@ -118,5 +121,51 @@ class ChartLogicTest {
             yearly(rows, "UAH", now = 2026),
         )
         assertEquals(emptyList<Bar<Int>>(), yearly(rows, "EUR", now = 2026))
+    }
+
+    // Счёт 1 — гривны, счёт 2 — доллары; базовая — UAH.
+    private val currencyOf = mapOf(1L to "UAH", 2L to "USD")
+    private fun spend(id: Long, cat: Long?, sum: String, account: Long = 1, base: String? = null) =
+        Operation(id = id, date = 0, expenseAccountId = account, expenseAmount = m(sum), categoryId = cat, baseAmount = base?.let(::m))
+    private val ops = listOf(
+        spend(1, 13, "10"),
+        spend(2, 15, "5"),
+        spend(3, 14, "1"),
+        spend(4, 19, "20"),
+        spend(5, 19, "2", account = 2),                // USD без пересчёта — в доллары
+        spend(6, 19, "3", account = 2, base = "120"), // USD с пересчётом — в базовую UAH
+        spend(7, 27, "7"),
+        spend(8, null, "9"),                            // без статьи
+        Operation(id = 9, date = 0, incomeAccountId = 1, incomeAmount = m("500"), categoryId = 1),
+        Operation(id = 10, date = 0, expenseAccountId = 1, expenseAmount = m("4"), incomeAccountId = 2, incomeAmount = m("1"), categoryId = 13),
+    )
+
+    /** То же, что `CashDao.categorySums`, по списку операций: строка аналитики и её окно должны совпасть. */
+    private fun sumsOf(list: List<Operation>) = list
+        .filter { it.categoryId != null && it.type != OperationType.TRANSFER }
+        .groupBy { it.categoryId!! to (if (it.baseAmount != null) "UAH" else currencyOf[it.expenseAccountId ?: it.incomeAccountId]!!) }
+        .map { (k, v) -> CategorySum(k.first, k.second, v.sumOf(::reportAmount), v.size) }
+
+    private fun ids(sliceId: Long, parent: Long?, code: String = "UAH", kind: CategoryKind = CategoryKind.EXPENSE) =
+        sliceOperations(ops, tree, currencyOf, "UAH", kind, code, sliceId, parent).map { it.id }
+
+    @Test fun sliceOperationsPickTheSameOperationsAsTheSlice() {
+        assertEquals(listOf(1L, 2, 3, 4, 6), ids(13, null))        // статья с подстатьями, пересчитанная — в UAH
+        assertEquals(listOf(5L), ids(13, null, code = "USD"))
+        assertEquals(listOf(7L), ids(27, null))
+        assertEquals(listOf(9L), ids(1, null, kind = CategoryKind.INCOME))
+        assertEquals(listOf(2L, 3), ids(14, 13))                    // подстатья с внуком
+        assertEquals(listOf(1L), ids(13, 13))                       // «Без подстатьи» — только на самой статье
+        assertEquals(emptyList<Long>(), ids(27, null, kind = CategoryKind.INCOME))
+
+        // Сумма и число в окне — как в строке аналитики, на обоих уровнях.
+        val sums = sumsOf(ops)
+        for (parent in listOf(null, 13L)) {
+            for (s in slices(tree, sums, CategoryKind.EXPENSE, "UAH", parent)) {
+                val picked = sliceOperations(ops, tree, currencyOf, "UAH", CategoryKind.EXPENSE, "UAH", s.id!!, parent)
+                assertEquals(s.name, s.amount, picked.sumOf(::reportAmount))
+                assertEquals(s.name, s.count, picked.size)
+            }
+        }
     }
 }

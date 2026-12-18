@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -101,6 +102,9 @@ private sealed interface Undo {
     class Added(val id: Long, override val text: String) : Undo
     class Deleted(val op: Operation, override val text: String) : Undo
 }
+
+/** Ключ сохранённого состояния экрана «Аналитика» в `SaveableStateHolder`. */
+private const val CHARTS_KEY = "charts"
 
 class MainActivity : ComponentActivity() {
     /** Открыт главный экран без диалогов — только отсюда обновление ставится молча (несохранённое не пропадёт). */
@@ -171,6 +175,9 @@ class MainActivity : ComponentActivity() {
                 var dayStats by rememberSaveable { mutableStateOf<Long?>(null) }
                 var dayStatsTab by rememberSaveable { mutableStateOf(0) }
                 var charts by rememberSaveable { mutableStateOf(false) }
+                // Состояние аналитики (период, статья, открытое окно) переживает уход на правку операции;
+                // уход с вкладки его сбрасывает — как было, когда экран просто выходил из композиции.
+                val chartsState = rememberSaveableStateHolder()
                 var widgetSettings by rememberSaveable { mutableStateOf(false) }
                 // Окно «Валюты» с плашки «Баланс»: "main" — кружки и конвертер, "settings" — его ⚙.
                 var currencyScreen by rememberSaveable { mutableStateOf<String?>(null) }
@@ -338,6 +345,7 @@ class MainActivity : ComponentActivity() {
 
                 fun go(to: Tab) {
                     charts = to == Tab.ANALYTICS
+                    if (to != Tab.ANALYTICS) chartsState.removeState(CHARTS_KEY)
                     settings = to == Tab.SETTINGS
                     section = null
                     search = null
@@ -490,8 +498,11 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             charts -> {
-                                BackHandler { charts = false }
-                                ChartsScreen(dao)
+                                BackHandler {
+                                    charts = false
+                                    chartsState.removeState(CHARTS_KEY)
+                                }
+                                chartsState.SaveableStateProvider(CHARTS_KEY) { ChartsScreen(dao, onOpen = { editOp = it }) }
                             }
                             month != null -> {
                                 fun close() {
