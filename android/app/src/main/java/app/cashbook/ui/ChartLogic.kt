@@ -2,10 +2,10 @@ package app.cashbook.ui
 
 import app.cashbook.data.Category
 import app.cashbook.data.CategoryKind
-import app.cashbook.data.CategorySum
 import app.cashbook.data.DaySum
 import app.cashbook.data.Operation
 import app.cashbook.data.OperationType
+import app.cashbook.data.ReportSum
 import app.cashbook.data.type
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -23,44 +23,54 @@ data class Bar<K>(val key: K, val expense: Long, val income: Long)
 
 const val NO_SUBCATEGORY = "Без подстатьи"
 const val OTHER = "Другое"
+const val NO_CATEGORY = "Без статьи"
+/** id строки [NO_CATEGORY]: операции без статьи или на удалённой статье. */
+const val NO_CATEGORY_ID = -1L
+
+/** Строка верхнего уровня для статьи [cat]: её верхний предок; без статьи или удалена — [NO_CATEGORY_ID]. */
+private fun topKey(byId: Map<Long, Category>, cat: Long?): Long =
+    if (cat == null || cat !in byId) NO_CATEGORY_ID else topCategory(byId, cat)
 
 /**
- * Суммы вида [kind] в валюте [code] по статьям, по убыванию: [parent] null — свёрнуты до
- * верхних статей, иначе до прямых подстатей [parent] (операции на ней самой — «Без подстатьи»).
+ * Расходы или доходы ([kind]) в валюте счёта [code] по статьям, по убыванию: [parent] null — свёрнуты до
+ * верхних статей и «Без статьи», иначе до прямых подстатей [parent] (операции на ней самой — «Без подстатьи»).
  */
-fun slices(categories: List<Category>, sums: List<CategorySum>, kind: CategoryKind, code: String, parent: Long?): List<Slice> {
+fun slices(categories: List<Category>, sums: List<ReportSum>, kind: CategoryKind, code: String, parent: Long?): List<Slice> {
     val byId = categories.associateBy { it.id }
     val withChildren = categories.mapNotNull { it.parentId }.toSet()
     val acc = LinkedHashMap<Long, Long>()
     val counts = HashMap<Long, Int>()
     for (s in sums) {
-        if (s.currencyCode != code || byId[s.categoryId]?.kind != kind) continue
-        val key = if (parent == null) topCategory(byId, s.categoryId) else childUnder(byId, s.categoryId, parent) ?: continue
+        if (s.currencyCode != code || s.expense != (kind == CategoryKind.EXPENSE)) continue
+        val key = if (parent == null) topKey(byId, s.categoryId) else childUnder(byId, s.categoryId ?: continue, parent) ?: continue
         acc[key] = (acc[key] ?: 0L) + s.amount
         counts[key] = (counts[key] ?: 0) + s.count
     }
     return acc.filter { it.value > 0 }
         .map { (id, v) ->
             val n = counts[id] ?: 0
-            if (id == parent) Slice(id, NO_SUBCATEGORY, v, false, n) else Slice(id, byId[id]?.name ?: "?", v, id in withChildren, n)
+            when (id) {
+                parent -> Slice(id, NO_SUBCATEGORY, v, false, n)
+                NO_CATEGORY_ID -> Slice(id, NO_CATEGORY, v, false, n)
+                else -> Slice(id, byId[id]?.name ?: "?", v, id in withChildren, n)
+            }
         }
         .sortedByDescending { it.amount }
 }
 
-/** Сумма операции в отчётах, как в `CashDao.categorySums`: пересчитанная в базовую, иначе в валюте счёта. */
-fun reportAmount(op: Operation): Long = op.baseAmount ?: op.expenseAmount ?: op.incomeAmount!!
+/** Сумма операции в аналитике, как в `CashDao.reportSums`: в валюте счёта, без пересчёта. */
+fun reportAmount(op: Operation): Long = op.expenseAmount ?: op.incomeAmount!!
 
 /**
- * Операции строки аналитики [sliceId] — те же, что в её сумме и числе из [slices]: вида [kind], в валюте
- * [code] (пересчитанные — в базовой [baseCode], иначе в валюте счёта по [currencyOf]), без переводов.
- * [parent] null — верхняя статья с подстатьями; иначе подстатья [parent] со своими, а [sliceId] == [parent] —
- * только операции на самой [parent] («Без подстатьи»).
+ * Операции строки аналитики [sliceId] — те же, что в её сумме и числе из [slices]: расходы или доходы ([kind])
+ * на счетах в валюте [code] (по [currencyOf]), без переводов. [parent] null — верхняя статья с подстатьями
+ * или [NO_CATEGORY_ID]; иначе подстатья [parent] со своими, а [sliceId] == [parent] — только операции
+ * на самой [parent] («Без подстатьи»).
  */
 fun sliceOperations(
     ops: List<Operation>,
     categories: List<Category>,
     currencyOf: Map<Long, String>,
-    baseCode: String?,
     kind: CategoryKind,
     code: String,
     sliceId: Long,
@@ -68,10 +78,10 @@ fun sliceOperations(
 ): List<Operation> {
     val byId = categories.associateBy { it.id }
     return ops.filter { op ->
-        val cat = op.categoryId ?: return@filter false
-        if (op.type == OperationType.TRANSFER || byId[cat]?.kind != kind) return@filter false
-        val opCode = if (op.baseAmount != null) baseCode else currencyOf[op.expenseAccountId ?: op.incomeAccountId]
-        opCode == code && (if (parent == null) topCategory(byId, cat) else childUnder(byId, cat, parent)) == sliceId
+        if (op.type == OperationType.TRANSFER || (op.expenseAccountId != null) != (kind == CategoryKind.EXPENSE)) return@filter false
+        if (currencyOf[op.expenseAccountId ?: op.incomeAccountId] != code) return@filter false
+        val cat = op.categoryId
+        (if (parent == null) topKey(byId, cat) else cat?.let { childUnder(byId, it, parent) }) == sliceId
     }
 }
 

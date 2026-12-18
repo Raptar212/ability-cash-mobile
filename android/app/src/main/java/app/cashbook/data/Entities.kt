@@ -129,6 +129,9 @@ data class Exchange(val fromCode: String, val fromAmount: Long, val toCode: Stri
 /** Сумма статьи в валюте за период и число её операций. */
 data class CategorySum(val categoryId: Long, val currencyCode: String, val amount: Long, val count: Int = 0)
 
+/** Расходы ([expense]) или доходы статьи [categoryId] (null — без статьи) в валюте счёта, без пересчёта, и их число. */
+data class ReportSum(val categoryId: Long?, val expense: Boolean, val currencyCode: String, val amount: Long, val count: Int)
+
 /** Сумма доходов или расходов за день [date] (epochDay) в валюте счёта. */
 data class DaySum(val date: Long, val expense: Boolean, val currencyCode: String, val amount: Long)
 
