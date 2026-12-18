@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -89,16 +91,19 @@ private fun monthTitle(m: YearMonth, pattern: String) =
 
 /**
  * Графики за месяц, год или всё время: круг по статьям за период и столбики расходов/доходов —
- * 12 месяцев до выбранного, месяцы года или годы.
+ * 12 месяцев до выбранного, месяцы года или годы. Тап по строке легенды — окно её операций,
+ * тап по операции в нём — [onOpen] (правка). Состояние — `rememberSaveable`: вызывающий держит его
+ * в `SaveableStateProvider`, чтобы после правки вернуться на то же место.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun ChartsScreen(dao: CashDao) {
+fun ChartsScreen(dao: CashDao, onOpen: (Long) -> Unit) {
     var monthText by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
     var periodName by rememberSaveable { mutableStateOf(Period.MONTH.name) }
     var code by rememberSaveable { mutableStateOf<String?>(null) }
     var expense by rememberSaveable { mutableStateOf(true) }
     var parent by rememberSaveable { mutableStateOf<Long?>(null) }
+    var opened by rememberSaveable { mutableStateOf<Long?>(null) } // строка легенды, чьи операции открыты в окне
     // Вид графика по статьям — круг или полоска; выбор переживает перезапуск.
     val prefs = LocalContext.current.getSharedPreferences("charts", android.content.Context.MODE_PRIVATE)
     var stripe by remember { mutableStateOf(prefs.getBoolean("stripe", false)) }
@@ -231,16 +236,16 @@ fun ChartsScreen(dao: CashDao) {
                             modifier = Modifier.padding(16.dp).size(220.dp).align(Alignment.CenterHorizontally),
                         )
                     }
-                    // Легенда-список: все статьи с суммой и долей.
+                    // Легенда-список: все статьи с суммой и долей; тап — операции статьи, › — её подстатьи.
                     for ((i, s) in all.withIndex()) {
                         Row(
-                            Modifier.fillMaxWidth().clickable(enabled = s.hasChildren) { open(s) }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            Modifier.fillMaxWidth().clickable { opened = s.id }
+                                .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(if (i < colored) colorOf(i, s) else OTHER_COLOR))
                             Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                                Text(s.name + if (s.hasChildren) " ›" else "", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     operationsCount(s.count),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -253,9 +258,28 @@ fun ChartsScreen(dao: CashDao) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End,
                                 modifier = Modifier.padding(start = 8.dp).widthIn(min = 44.dp),
                             )
+                            // Без подстатей — пустое место того же размера: суммы и доли в одну колонку.
+                            if (s.hasChildren) {
+                                IconButton(onClick = { open(s) }) {
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Подстатьи «${s.name}»")
+                                }
+                            } else {
+                                Spacer(Modifier.size(48.dp))
+                            }
                         }
                     }
                 }
+            }
+            val id = opened
+            if (id != null && cur != null) {
+                val parentName = categories.firstOrNull { it.id == parent }?.name
+                val name = if (id == parent) NO_SUBCATEGORY else categories.firstOrNull { it.id == id }?.name.orEmpty()
+                CategoryOpsSheet(
+                    dao, range.first, range.second, kind, cur, id, parent,
+                    title = parentName?.let { "$it › $name" } ?: name,
+                    caption = (if (expense) "Расходы" else "Доходы") + " за " + periodTitle,
+                    onOpen = onOpen, onDismiss = { opened = null },
+                )
             }
             // Столбики — вторая плашка.
             Section {
