@@ -104,6 +104,24 @@ interface CashDao {
     )
     fun categorySums(from: Long, to: Long): Flow<List<CategorySum>>
 
+    /**
+     * Для аналитики: доходы и расходы по статьям за [from]..[to] в валюте счёта (`baseAmount` не берётся),
+     * с операциями без статьи, и их число; переводы не считаются.
+     */
+    @Query(
+        """
+        SELECT o.categoryId AS categoryId, (o.expenseAccountId IS NOT NULL) AS expense, c.code AS currencyCode,
+            SUM(COALESCE(o.expenseAmount, o.incomeAmount)) AS amount, COUNT(*) AS count
+        FROM operations o
+        JOIN accounts a ON a.id = COALESCE(o.expenseAccountId, o.incomeAccountId)
+        JOIN currencies c ON c.id = a.currencyId
+        WHERE (o.expenseAccountId IS NULL OR o.incomeAccountId IS NULL)
+            AND o.date BETWEEN :from AND :to
+        GROUP BY o.categoryId, expense, currencyCode
+        """,
+    )
+    fun reportSums(from: Long, to: Long): Flow<List<ReportSum>>
+
     /** Суммы доходов и расходов по дням за [from]..[to], валюты — как в [categorySums]; переводы не считаются. */
     @Query(
         """
@@ -121,7 +139,7 @@ interface CashDao {
 
     /**
      * Доходы и расходы по дням в валюте счёта, без пересчёта (`baseAmount` не берётся) и с операциями
-     * без статьи — для плашки «+/− за день» на главной; переводы не считаются.
+     * без статьи — для плашки «+/− за день» на главной и столбиков аналитики; переводы не считаются.
      */
     @Query(
         """

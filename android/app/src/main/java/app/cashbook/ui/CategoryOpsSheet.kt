@@ -56,7 +56,7 @@ fun CategoryOpsSheet(
     // Пока справочники не загрузились, отбор неполный — список не показываем.
     val ready = ops != null && accounts.isNotEmpty() && currencies.isNotEmpty() && categories.isNotEmpty()
     val picked = if (!ready) emptyList() else sliceOperations(
-        ops.orEmpty(), categories, currencyOf, currencies.first().code, kind, code, sliceId, parent,
+        ops.orEmpty(), categories, currencyOf, kind, code, sliceId, parent,
     )
     val precision = currencies.firstOrNull { it.code == code }?.precision ?: 2
 

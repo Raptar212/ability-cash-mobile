@@ -2,10 +2,10 @@ package app.cashbook.ui
 
 import app.cashbook.data.Category
 import app.cashbook.data.CategoryKind
-import app.cashbook.data.CategorySum
 import app.cashbook.data.DaySum
 import app.cashbook.data.Money
 import app.cashbook.data.Operation
+import app.cashbook.data.ReportSum
 import app.cashbook.data.OperationType
 import app.cashbook.data.type
 import org.junit.Assert.assertEquals
@@ -24,14 +24,16 @@ class ChartLogicTest {
         Category(id = 19, name = "Молочка", parentId = 13, kind = CategoryKind.EXPENSE),
         Category(id = 27, name = "Подарки", kind = CategoryKind.EXPENSE),
     )
+    private fun r(cat: Long?, code: String, sum: String, count: Int = 0, expense: Boolean = true) =
+        ReportSum(cat, expense, code, m(sum), count)
     private val sums = listOf(
-        CategorySum(13, "UAH", m("10")),  // на самой статье
-        CategorySum(15, "UAH", m("5")),   // внук → Хлебобулочные
-        CategorySum(14, "UAH", m("1")),
-        CategorySum(19, "UAH", m("20")),
-        CategorySum(19, "USD", m("2")),   // другая валюта
-        CategorySum(27, "UAH", m("7")),
-        CategorySum(1, "UAH", m("500")),  // доход
+        r(13, "UAH", "10"),  // на самой статье
+        r(15, "UAH", "5"),   // внук → Хлебобулочные
+        r(14, "UAH", "1"),
+        r(19, "UAH", "20"),
+        r(19, "USD", "2"),   // другая валюта
+        r(27, "UAH", "7"),
+        r(1, "UAH", "500", expense = false),  // доход
     )
 
     @Test fun topLevelSlicesByKindAndCurrencySortedDesc() {
@@ -52,7 +54,14 @@ class ChartLogicTest {
             s,
         )
         // Подарки — не под Продуктами.
-        assertEquals(emptyList<Slice>(), slices(tree, listOf(CategorySum(27, "UAH", m("7"))), CategoryKind.EXPENSE, "UAH", 13))
+        assertEquals(emptyList<Slice>(), slices(tree, listOf(r(27, "UAH", "7")), CategoryKind.EXPENSE, "UAH", 13))
+    }
+
+    @Test fun noCategoryAndDeletedCategoryGoToOwnRowOnlyAtTopLevel() {
+        val s = listOf(r(null, "USD", "3", 1), r(99, "USD", "4", 2), r(1, "USD", "50", 1, expense = false)) // 99 — удалена
+        assertEquals(listOf(Slice(NO_CATEGORY_ID, NO_CATEGORY, m("7"), false, 3)), slices(tree, s, CategoryKind.EXPENSE, "USD", null))
+        assertEquals(listOf(Slice(1, "Работа", m("50"), false, 1)), slices(tree, s, CategoryKind.INCOME, "USD", null))
+        assertEquals(emptyList<Slice>(), slices(tree, s, CategoryKind.EXPENSE, "USD", 13))
     }
 
     @Test fun foldKeepsFiveAndOther() {
@@ -66,9 +75,9 @@ class ChartLogicTest {
 
     @Test fun countsRollUpToSliceAndOther() {
         val sums = listOf(
-            CategorySum(13, "UAH", m("10"), 2),
-            CategorySum(15, "UAH", m("5"), 3), // внук → Продукты
-            CategorySum(27, "UAH", m("7"), 1),
+            r(13, "UAH", "10", 2),
+            r(15, "UAH", "5", 3), // внук → Продукты
+            r(27, "UAH", "7", 1),
         )
         val s = slices(tree, sums, CategoryKind.EXPENSE, "UAH", null)
         assertEquals(listOf(5, 1), s.map { it.count })
@@ -133,25 +142,26 @@ class ChartLogicTest {
         spend(3, 14, "1"),
         spend(4, 19, "20"),
         spend(5, 19, "2", account = 2),                // USD без пересчёта — в доллары
-        spend(6, 19, "3", account = 2, base = "120"), // USD с пересчётом — в базовую UAH
+        spend(6, 19, "3", account = 2, base = "120"), // USD с пересчётом — всё равно в доллары
         spend(7, 27, "7"),
         spend(8, null, "9"),                            // без статьи
         Operation(id = 9, date = 0, incomeAccountId = 1, incomeAmount = m("500"), categoryId = 1),
         Operation(id = 10, date = 0, expenseAccountId = 1, expenseAmount = m("4"), incomeAccountId = 2, incomeAmount = m("1"), categoryId = 13),
     )
 
-    /** То же, что `CashDao.categorySums`, по списку операций: строка аналитики и её окно должны совпасть. */
+    /** То же, что `CashDao.reportSums`, по списку операций: строка аналитики и её окно должны совпасть. */
     private fun sumsOf(list: List<Operation>) = list
-        .filter { it.categoryId != null && it.type != OperationType.TRANSFER }
-        .groupBy { it.categoryId!! to (if (it.baseAmount != null) "UAH" else currencyOf[it.expenseAccountId ?: it.incomeAccountId]!!) }
-        .map { (k, v) -> CategorySum(k.first, k.second, v.sumOf(::reportAmount), v.size) }
+        .filter { it.type != OperationType.TRANSFER }
+        .groupBy { Triple(it.categoryId, it.expenseAccountId != null, currencyOf[it.expenseAccountId ?: it.incomeAccountId]!!) }
+        .map { (k, v) -> ReportSum(k.first, k.second, k.third, v.sumOf(::reportAmount), v.size) }
 
     private fun ids(sliceId: Long, parent: Long?, code: String = "UAH", kind: CategoryKind = CategoryKind.EXPENSE) =
-        sliceOperations(ops, tree, currencyOf, "UAH", kind, code, sliceId, parent).map { it.id }
+        sliceOperations(ops, tree, currencyOf, kind, code, sliceId, parent).map { it.id }
 
     @Test fun sliceOperationsPickTheSameOperationsAsTheSlice() {
-        assertEquals(listOf(1L, 2, 3, 4, 6), ids(13, null))        // статья с подстатьями, пересчитанная — в UAH
-        assertEquals(listOf(5L), ids(13, null, code = "USD"))
+        assertEquals(listOf(1L, 2, 3, 4), ids(13, null))           // статья с подстатьями
+        assertEquals(listOf(5L, 6), ids(13, null, code = "USD"))   // пересчитанная — тоже в валюте счёта
+        assertEquals(listOf(8L), ids(NO_CATEGORY_ID, null))
         assertEquals(listOf(7L), ids(27, null))
         assertEquals(listOf(9L), ids(1, null, kind = CategoryKind.INCOME))
         assertEquals(listOf(2L, 3), ids(14, 13))                    // подстатья с внуком
@@ -162,7 +172,7 @@ class ChartLogicTest {
         val sums = sumsOf(ops)
         for (parent in listOf(null, 13L)) {
             for (s in slices(tree, sums, CategoryKind.EXPENSE, "UAH", parent)) {
-                val picked = sliceOperations(ops, tree, currencyOf, "UAH", CategoryKind.EXPENSE, "UAH", s.id!!, parent)
+                val picked = sliceOperations(ops, tree, currencyOf, CategoryKind.EXPENSE, "UAH", s.id!!, parent)
                 assertEquals(s.name, s.amount, picked.sumOf(::reportAmount))
                 assertEquals(s.name, s.count, picked.size)
             }

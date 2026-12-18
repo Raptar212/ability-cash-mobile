@@ -207,6 +207,24 @@ class BalanceTest {
         assertEquals(Money.parse("-12"), balance(dollars)) // остаток — в валюте счёта
     }
 
+    @Test fun reportSumsInAccountCurrencyWithUncategorizedAndWithoutTransfers() = runBlocking {
+        add(Operation(date = 10, expenseAccountId = dollars, expenseAmount = Money.parse("10"), categoryId = food, baseAmount = Money.parse("415")))
+        add(Operation(date = 11, incomeAccountId = dollars, incomeAmount = Money.parse("500"), baseAmount = Money.parse("20000"))) // без статьи
+        add(Operation(date = 12, expenseAccountId = card, expenseAmount = Money.parse("100"), categoryId = food))
+        add(Operation(date = 12, expenseAccountId = card, expenseAmount = Money.parse("30")))
+        add(Operation(date = 12, expenseAccountId = card, expenseAmount = Money.parse("5"), incomeAccountId = dollars, incomeAmount = Money.parse("1")))
+        add(Operation(date = 40, expenseAccountId = card, expenseAmount = Money.parse("999"), categoryId = food)) // вне периода
+        assertEquals(
+            setOf(
+                ReportSum(food, true, "USD", Money.parse("10"), 1),
+                ReportSum(null, false, "USD", Money.parse("500"), 1),
+                ReportSum(food, true, "UAH", Money.parse("100"), 1),
+                ReportSum(null, true, "UAH", Money.parse("30"), 1),
+            ),
+            dao.reportSums(1, 31).first().toSet(),
+        )
+    }
+
     @Test fun lastAccountOfExpenseOrIncomeSkipsTransfersAndArchived() = runBlocking {
         assertNull(dao.lastAccount(true))
         add(Operation(date = 5, expenseAccountId = card, expenseAmount = 1, categoryId = food))

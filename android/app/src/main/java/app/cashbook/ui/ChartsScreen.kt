@@ -64,8 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cashbook.data.CashDao
 import app.cashbook.data.CategoryKind
-import app.cashbook.data.CategorySum
 import app.cashbook.data.DaySum
+import app.cashbook.data.ReportSum
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -131,11 +131,11 @@ fun ChartsScreen(dao: CashDao, onOpen: (Long) -> Unit) {
     val currencies by remember { dao.currencies() }.collectAsState(initial = emptyList())
     val categories by remember { dao.allCategories() }.collectAsState(initial = emptyList())
     // Данные помнят свой диапазон: при листании чужой период не показывается ни кадра.
-    val sums by produceState<Pair<Pair<Long, Long>, List<CategorySum>>?>(null, range) {
-        dao.categorySums(range.first, range.second).collect { value = range to it }
+    val sums by produceState<Pair<Pair<Long, Long>, List<ReportSum>>?>(null, range) {
+        dao.reportSums(range.first, range.second).collect { value = range to it }
     }
     val days by produceState<Pair<Pair<Long, Long>, List<DaySum>>?>(null, barsRange) {
-        dao.daySums(barsRange.first, barsRange.second).collect { value = barsRange to it }
+        dao.dayTotals(barsRange.first, barsRange.second).collect { value = barsRange to it }
     }
 
     BackHandler(enabled = parent != null) { parent = null }
@@ -273,7 +273,11 @@ fun ChartsScreen(dao: CashDao, onOpen: (Long) -> Unit) {
             val id = opened
             if (id != null && cur != null) {
                 val parentName = categories.firstOrNull { it.id == parent }?.name
-                val name = if (id == parent) NO_SUBCATEGORY else categories.firstOrNull { it.id == id }?.name.orEmpty()
+                val name = when (id) {
+                    parent -> NO_SUBCATEGORY
+                    NO_CATEGORY_ID -> NO_CATEGORY
+                    else -> categories.firstOrNull { it.id == id }?.name.orEmpty()
+                }
                 CategoryOpsSheet(
                     dao, range.first, range.second, kind, cur, id, parent,
                     title = parentName?.let { "$it › $name" } ?: name,
