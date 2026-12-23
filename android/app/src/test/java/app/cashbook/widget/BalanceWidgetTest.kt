@@ -67,4 +67,13 @@ class BalanceWidgetTest {
         WidgetSettings.save(ctx, s)
         assertEquals(s, WidgetSettings.load(ctx))
     }
+
+    /** Валюта с нулём в итогах не выводится; видимые все по нулям — «0», а не «—». */
+    @Test fun zeroCurrencySkippedInTotals() {
+        val zero = AccountBalance(4, "Пусто", "EUR", 2, 0)
+        fun totals(s: WidgetSettings, vararg b: AccountBalance) = widgetContent(s, b.toList(), emptyMap(), emptyMap()).totals
+        assertEquals("1 000,00 ₴", totals(WidgetSettings(showTotals = true), wallet, zero))
+        assertEquals("0", totals(WidgetSettings(showTotals = true), zero))
+        assertEquals("0", totals(WidgetSettings(showTotals = true, hiddenCurrencies = setOf("UAH")), wallet, zero))
+    }
 }
