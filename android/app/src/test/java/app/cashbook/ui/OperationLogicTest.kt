@@ -1,5 +1,6 @@
 package app.cashbook.ui
 
+import app.cashbook.data.AccountBalance
 import app.cashbook.data.Category
 import app.cashbook.data.CategoryKind
 import app.cashbook.data.CategorySum
@@ -247,6 +248,34 @@ class OperationLogicTest {
         try {
             assertEquals("−10 $", daySide(sums, expense = true, order, prec))
             assertNull(daySide(sums.take(1), expense = true, order, prec))
+        } finally {
+            Kopecks.hidden = false
+        }
+    }
+
+    @Test fun edgeScrollOnlyNearEdges() {
+        assertEquals(4f, edgeScroll(960f, 0f, 1000f, 50f, 4f))
+        assertEquals(-4f, edgeScroll(40f, 0f, 1000f, 50f, 4f))
+        assertEquals(0f, edgeScroll(500f, 0f, 1000f, 50f, 4f))
+    }
+
+    /** Валюта с нулевым итогом не выводится; всё по нулям — «0» в главной; в группе — все счета валюты. */
+    @Test fun balanceSkipsZeroCurrencies() {
+        fun acc(id: Long, code: String, sum: String) = AccountBalance(id, "Счёт $id", code, 2, Money.parse(sum))
+        val precisions = mapOf("UAH" to 2, "USD" to 2)
+        val groups = balanceGroups(listOf(acc(1, "USD", "0"), acc(2, "UAH", "100"), acc(3, "UAH", "0"), acc(4, "EUR", "-5")), listOf("UAH", "USD", "EUR"))
+        assertEquals(listOf("UAH", "USD", "EUR"), groups.map { it.code })
+        assertEquals(listOf(2L, 3L), groups.first().accounts.map { it.accountId })
+        assertEquals("100,00 ₴\n−5,00 €", balanceText(groups, "UAH", precisions))
+        assertEquals("0 ₴", balanceText(balanceGroups(listOf(acc(1, "USD", "0")), emptyList()), "UAH", precisions))
+        assertEquals("0", balanceText(emptyList(), null, precisions))
+        // Взаимно гасящиеся остатки и сумма, которую «Без копеек» показывает нулём.
+        assertEquals("0 ₴", balanceText(balanceGroups(listOf(acc(1, "USD", "5"), acc(2, "USD", "-5")), emptyList()), "UAH", precisions))
+        val cents = balanceGroups(listOf(acc(1, "USD", "0.40")), emptyList())
+        assertEquals("0,40 $", balanceText(cents, "UAH", precisions))
+        Kopecks.hidden = true
+        try {
+            assertEquals("0 ₴", balanceText(cents, "UAH", precisions))
         } finally {
             Kopecks.hidden = false
         }

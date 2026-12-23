@@ -1,5 +1,6 @@
 package app.cashbook.ui
 
+import app.cashbook.data.AccountBalance
 import app.cashbook.data.Category
 import app.cashbook.data.CategorySum
 import app.cashbook.data.DaySum
@@ -389,3 +390,31 @@ fun daySide(sums: List<DaySum>, expense: Boolean, order: List<String>, precision
         .joinToString("\n") { (code, shown) -> "$sign$shown ${symbol(code)}" }
         .ifEmpty { null }
 }
+
+/** Шаг автопрокрутки при перетаскивании: палец ближе [edge] к концу — [step], к началу — −[step], иначе 0. */
+fun edgeScroll(pos: Float, start: Float, end: Float, edge: Float, step: Float): Float = when {
+    pos > end - edge -> step
+    pos < start + edge -> -step
+    else -> 0f
+}
+
+/** Сумма [shown] (из [fmt]) показана нулём; «—» (вне диапазона формата) — не ноль. */
+fun showsZero(shown: String) = shown != "—" && shown.none { it in '1'..'9' }
+
+/** Баланс валюты [code]: сумма [total] остатков счетов [accounts]. */
+data class BalanceGroup(val code: String, val total: Long, val accounts: List<AccountBalance>)
+
+/** Счета по валютам в порядке [order]; внутри валюты — в порядке [balances]. */
+fun balanceGroups(balances: List<AccountBalance>, order: List<String>): List<BalanceGroup> =
+    balances.groupBy { it.currencyCode }.map { (code, v) -> BalanceGroup(code, v.sumOf { it.balance }, v) }
+        .sortedBy { rank(order, it.code) }
+
+/**
+ * Плашка «Баланс», валюта на строку. Как в [dayNet], валюта, чья сумма показывается нулём, не
+ * выводится; всё по нулям — одна строка «0» со знаком главной валюты [main].
+ */
+fun balanceText(groups: List<BalanceGroup>, main: String?, precisions: Map<String, Int>): String =
+    groups.map { it.code to fmt(it.total, precisions[it.code] ?: 2) }
+        .filterNot { (_, shown) -> showsZero(shown) }
+        .joinToString("\n") { (code, shown) -> "$shown ${symbol(code)}" }
+        .ifEmpty { if (main == null) "0" else "0 ${symbol(main)}" }

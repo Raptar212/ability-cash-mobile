@@ -3,6 +3,7 @@ package app.cashbook.widget
 import android.content.Context
 import app.cashbook.data.AccountBalance
 import app.cashbook.ui.fmt
+import app.cashbook.ui.showsZero
 import app.cashbook.ui.symbol
 
 enum class WidgetTheme(val title: String) {
@@ -73,14 +74,19 @@ fun widgetContent(
     precisions: Map<String, Int>,
 ): WidgetContent {
     // Нет сумм — «0»; суммы есть, но все валюты скрыты — «—», а не ложный ноль.
-    fun line(sums: Map<String, Long>, sep: String = " · ") = sums.filterKeys { it !in s.hiddenCurrencies }
-        .map { (code, v) -> "${fmt(v, precisions[code] ?: 2)} ${symbol(code)}" }
-        .ifEmpty { listOf(if (sums.isEmpty()) "0" else "—") }
-        .joinToString(sep)
+    // [skipZero] — валюты, чья сумма показывается нулём, не выводятся (как на плашке «Баланс»).
+    fun line(sums: Map<String, Long>, sep: String = " · ", skipZero: Boolean = false): String {
+        val visible = sums.filterKeys { it !in s.hiddenCurrencies }
+        return visible.map { (code, v) -> code to fmt(v, precisions[code] ?: 2) }
+            .filterNot { (_, shown) -> skipZero && showsZero(shown) }
+            .map { (code, shown) -> "$shown ${symbol(code)}" }
+            .ifEmpty { listOf(if (sums.isEmpty() || visible.isNotEmpty()) "0" else "—") }
+            .joinToString(sep)
+    }
     val totals = balances.groupBy { it.currencyCode }.mapValues { (_, v) -> v.sumOf { it.balance } }
     val shown = if (s.accountIds.isEmpty()) balances else balances.filter { it.accountId in s.accountIds }
     return WidgetContent(
-        totals = line(totals, sep = "\n").takeIf { s.showTotals }, // валюта на строку: в одну не влезают
+        totals = line(totals, sep = "\n", skipZero = true).takeIf { s.showTotals }, // валюта на строку: в одну не влезают
         expenses = "Расходы за месяц: ${line(monthExpenses)}".takeIf { s.showExpenses },
         accounts = shown.joinToString("\n") { "${it.name}: ${fmt(it.balance, it.precision)} ${symbol(it.currencyCode)}" }
             .ifEmpty { "Счетов нет" }

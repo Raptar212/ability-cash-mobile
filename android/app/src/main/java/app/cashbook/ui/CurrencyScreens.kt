@@ -67,7 +67,7 @@ import app.cashbook.data.PairRate
 import kotlinx.coroutines.launch
 
 /**
- * Окно плашки «Баланс»: кружки валют с курсом к главной под ними (тап — курсы этой валюты ко всем
+ * Окно плашки «Баланс»: счета, из которых сложен остаток валюты (если их несколько), кружки валют с курсом к главной под ними (тап — курсы этой валюты ко всем
  * остальным), «+» — валюта из списка ISO, конвертер по центру. ⚙ — [onSettings].
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -75,6 +75,8 @@ import kotlinx.coroutines.launch
 fun CurrencyScreen(dao: CashDao, onBack: () -> Unit, onSettings: () -> Unit) {
     val currencies by remember { dao.currencies() }.collectAsState(initial = null)
     val rates by remember { dao.rates() }.collectAsState(initial = null)
+    val balances by remember { dao.balances() }.collectAsState(initial = emptyList())
+    val accounts = balances.inUserOrder()
     var editing by remember { mutableStateOf<Long?>(null) } // валюта в окне курсов
     var adding by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -99,6 +101,15 @@ fun CurrencyScreen(dao: CashDao, onBack: () -> Unit, onSettings: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
+            val groups = balanceGroups(accounts, list.map { it.code }).filter { it.accounts.size > 1 }
+            if (groups.isNotEmpty()) {
+                Section {
+                    for (g in groups) key(g.code) {
+                        BalanceRow("Всего ${g.code}", g.total, g.code, list.find { it.code == g.code }?.precision ?: 2, total = true)
+                        for (a in g.accounts) key(a.accountId) { BalanceRow(a.name, a.balance, g.code, a.precision) }
+                    }
+                }
+            }
             FlowRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
@@ -222,6 +233,22 @@ fun CurrencySettingsScreen(dao: CashDao, onBack: () -> Unit) {
 @Composable
 private fun Hint(text: String) =
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** Строка «название — сумма»: итог валюты ([total] — жирным) или счёт в нём. С копейками и при «Без копеек»: по списку сверяют сумму. */
+@Composable
+private fun BalanceRow(name: String, amount: Long, code: String, precision: Int, total: Boolean = false) {
+    val style = if (total) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = if (total) 12.dp else 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(name, style = style, modifier = Modifier.weight(1f))
+        Text(
+            "${fmt(amount, precision, exact = true)} ${symbol(code)}", style = style, maxLines = 1,
+            color = if (amount < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
 
 /** Кружок валюты: знак, под ним код и подпись [label]. */
 @Composable
