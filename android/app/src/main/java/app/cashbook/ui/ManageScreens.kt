@@ -12,11 +12,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -24,6 +24,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -54,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -159,6 +164,7 @@ fun CategoryEditScreen(dao: CashDao, categoryId: Long, onDone: () -> Unit, onDel
     var comment by rememberSaveable { mutableStateOf("") }
     var icon by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    var pickingIcon by rememberSaveable { mutableStateOf(false) }
     var addingSub by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -201,7 +207,7 @@ fun CategoryEditScreen(dao: CashDao, categoryId: Long, onDone: () -> Unit, onDel
             TopAppBar(
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
                 title = { Text("Статья") },
-                // ✓ в шапке: кнопка внизу — после сетки иконок, до неё долго листать.
+                // ✓ в шапке: сохранить, не листая до кнопки внизу.
                 actions = {
                     if (c != null && loaded) {
                         IconButton(onClick = { save(c) }, enabled = !saving && name.isNotBlank()) { Icon(Icons.Filled.Check, "Сохранить") }
@@ -243,33 +249,35 @@ fun CategoryEditScreen(dao: CashDao, categoryId: Long, onDone: () -> Unit, onDel
                 modifier = Modifier.fillMaxWidth(),
             )
             if (c.parentId == null) {
-                Text("Иконка", style = MaterialTheme.typography.labelLarge)
-                Text(
-                    "Тап по выбранной — без иконки, на кружке инициалы",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 val color = if (c.kind == CategoryKind.EXPENSE) ExpenseColor else IncomeColor
-                for (row in CATEGORY_ICON_PATHS.keys.toList().chunked(6)) {
-                    // Шесть кружков на всю ширину, как цвета счёта; неполный ряд — слева.
-                    Row(Modifier.fillMaxWidth()) {
-                        for (slug in row) {
-                            val selected = slug == (ICON_ALIASES[icon] ?: icon) // убранный дубликат — подсвечена замена
-                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                Box(
-                                    Modifier.size(48.dp)
-                                        .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-                                        .clip(CircleShape).background(color)
-                                        // Переключатель: TalkBack говорит название, «выбрано» и что это выбор.
-                                        .selectable(selected, role = Role.RadioButton) { icon = if (selected) null else slug }
-                                        .semantics { contentDescription = CATEGORY_ICON_NAMES[slug] ?: slug },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    categoryIcon(slug)?.let { Icon(it, null, tint = onCircle(color), modifier = Modifier.size(26.dp)) }
-                                }
-                            }
+                // Только выбранная иконка (без неё — инициалы, как на главном); выбор — в [IconDialog].
+                Row(
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                        .clickable(role = Role.Button, onClickLabel = "Выбрать иконку") { pickingIcon = true }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+                        val image = categoryIcon(icon)
+                        if (image != null) {
+                            Icon(image, null, tint = onCircle(color), modifier = Modifier.size(26.dp))
+                        } else {
+                            val tops = all.orEmpty().filter { it.parentId == null && it.kind == c.kind }
+                            val initials = circleInitials(tops.map { if (it.id == c.id) name else it.name })[tops.indexOf(c)]
+                            Text(
+                                initials, color = onCircle(color), style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.clearAndSetSemantics {}, // TalkBack: рядом «Без иконки»
+                            )
                         }
-                        repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                    Column {
+                        Text("Иконка", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            icon?.let { CATEGORY_ICON_NAMES[ICON_ALIASES[it] ?: it] } ?: "Без иконки",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -292,6 +300,17 @@ fun CategoryEditScreen(dao: CashDao, categoryId: Long, onDone: () -> Unit, onDel
             OutlinedButton(onClick = { confirmDelete = true }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
                 Text("Удалить")
             }
+        }
+    }
+
+    if (pickingIcon && c != null) {
+        IconDialog(
+            selected = icon,
+            color = if (c.kind == CategoryKind.EXPENSE) ExpenseColor else IncomeColor,
+            onDismiss = { pickingIcon = false },
+        ) {
+            icon = it
+            pickingIcon = false
         }
     }
 
@@ -324,6 +343,43 @@ fun CategoryEditScreen(dao: CashDao, categoryId: Long, onDone: () -> Unit, onDel
             },
         )
     }
+}
+
+/** Окно выбора иконки статьи: тап по иконке — [onPick] с её slug, «Без иконки» — с null. */
+@Composable
+private fun IconDialog(selected: String?, color: Color, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
+    val current = ICON_ALIASES[selected] ?: selected // убранный дубликат — подсвечена замена
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Иконка") },
+        text = {
+            LazyVerticalGrid(
+                GridCells.Adaptive(48.dp),
+                state = rememberLazyGridState(CATEGORY_ICON_PATHS.keys.indexOf(current).coerceAtLeast(0)), // выбранная — сразу видна
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(CATEGORY_ICON_PATHS.keys.toList()) { slug ->
+                    val isSelected = slug == current
+                    Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier.size(48.dp)
+                                .then(if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                                .clip(CircleShape).background(color)
+                                // Переключатель: TalkBack говорит название, «выбрано» и что это выбор.
+                                .selectable(isSelected, role = Role.RadioButton) { onPick(slug) }
+                                .semantics { contentDescription = CATEGORY_ICON_NAMES[slug] ?: slug },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            categoryIcon(slug)?.let { Icon(it, null, tint = onCircle(color), modifier = Modifier.size(26.dp)) }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = { onPick(null) }) { Text("Без иконки") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
 }
 
 /** Диалог названия (статья): [onSave] получает название без пробелов по краям, пустое не сохраняется. */
