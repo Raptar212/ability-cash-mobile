@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -24,8 +26,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.cashbook.update.SelfUpdate
 import app.cashbook.update.Updates
+import app.cashbook.update.WhatsNew
 
-/** Меню → «Обновления»: версия, автопроверка, тихая установка и проверка сейчас ([onCheck]). */
+/** Меню → «Обновления»: версия, автопроверка, тихая установка, проверка сейчас ([onCheck]) и сводка изменений. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdatesScreen(checking: Boolean, onCheck: () -> Unit, onBack: () -> Unit) {
@@ -41,7 +44,7 @@ fun UpdatesScreen(checking: Boolean, onCheck: () -> Unit, onBack: () -> Unit) {
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
             Text(
                 "Установлена версия ${Updates.current(context)}. Новые версии — в релизах GitHub; данные при обновлении сохраняются.",
                 style = MaterialTheme.typography.bodyMedium,
@@ -64,6 +67,18 @@ fun UpdatesScreen(checking: Boolean, onCheck: () -> Unit, onBack: () -> Unit) {
                 enabled = !checking,
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
             ) { Text(if (checking) "Проверяю…" else "Проверить сейчас") }
+            Section {
+                Text(
+                    "Что нового в ${WhatsNew.VERSION}",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                )
+                Text(
+                    WhatsNew.TEXT,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                )
+            }
         }
     }
 }
