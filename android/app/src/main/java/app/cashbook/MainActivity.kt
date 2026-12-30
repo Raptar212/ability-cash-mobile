@@ -63,6 +63,7 @@ import app.cashbook.ui.EditOperationScreen
 import app.cashbook.ui.DayStatsSheet
 import app.cashbook.ui.HomeScreen
 import app.cashbook.ui.Kopecks
+import app.cashbook.ui.NO_ACCOUNTS
 import app.cashbook.ui.OperationScreen
 import app.cashbook.ui.RepeatOperationScreen
 import app.cashbook.ui.usesAccount
@@ -110,7 +111,7 @@ class MainActivity : ComponentActivity() {
     /** Открыт главный экран без диалогов — только отсюда обновление ставится молча (несохранённое не пропадёт). */
     @Volatile private var onHome = false
 
-    /** Растёт при возврате в приложение: подпись «Автокопия» перечитывается после фоновой копии. */
+    /** Растёт при возврате в приложение: подпись «Автокопия» перечитывается после фоновой копии, главная берёт новый день. */
     private val resumes = mutableStateOf(0)
 
     override fun onResume() {
@@ -534,7 +535,9 @@ class MainActivity : ComponentActivity() {
                                             scope.launch {
                                                 val income = dao.allCategories().first().firstOrNull { it.id == cat }?.kind == CategoryKind.INCOME
                                                 val account = dao.lastAccount(!income) ?: dao.balances().first().firstOrNull()?.accountId
-                                                if (account != null) {
+                                                if (account == null) {
+                                                    toast(NO_ACCOUNTS)
+                                                } else {
                                                     drop = if (income) {
                                                         encodeDrop(Node(NodeKind.INCOME, cat), Node(NodeKind.ACCOUNT, account))
                                                     } else {
@@ -618,6 +621,7 @@ class MainActivity : ComponentActivity() {
                             else -> {
                                 HomeScreen(
                                     dao,
+                                    today = remember(resumes.value) { LocalDate.now().toEpochDay() },
                                     onAccount = {
                                         listAccount = it
                                         listMonth = YearMonth.now().toString()

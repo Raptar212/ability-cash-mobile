@@ -11,9 +11,6 @@ import kotlinx.coroutines.flow.Flow
 
 /** Базовая валюта — первая по id (UAH засевается первой). */
 private const val BASE_CODE = "(SELECT code FROM currencies ORDER BY id LIMIT 1)"
-/** Валюта и сумма дохода/расхода для отчётов: пересчитанная в базовую, если есть. */
-private const val CODE = "CASE WHEN o.baseAmount IS NULL THEN c.code ELSE $BASE_CODE END"
-private const val AMOUNT = "COALESCE(o.baseAmount, o.expenseAmount, o.incomeAmount)"
 
 @Dao
 interface CashDao {
@@ -87,25 +84,7 @@ interface CashDao {
     fun allCategories(): Flow<List<Category>>
 
     /**
-     * Суммы доходов и расходов по статьям за [from]..[to] (epochDay), по валюте счёта, а
-     * пересчитанные (`baseAmount`) — в базовой валюте, и число операций. Переводы (обе стороны) не считаются.
-     */
-    @Query(
-        """
-        SELECT o.categoryId AS categoryId, $CODE AS currencyCode, SUM($AMOUNT) AS amount, COUNT(*) AS count
-        FROM operations o
-        JOIN accounts a ON a.id = COALESCE(o.expenseAccountId, o.incomeAccountId)
-        JOIN currencies c ON c.id = a.currencyId
-        WHERE o.categoryId IS NOT NULL
-            AND (o.expenseAccountId IS NULL OR o.incomeAccountId IS NULL)
-            AND o.date BETWEEN :from AND :to
-        GROUP BY o.categoryId, currencyCode
-        """,
-    )
-    fun categorySums(from: Long, to: Long): Flow<List<CategorySum>>
-
-    /**
-     * Для аналитики: доходы и расходы по статьям за [from]..[to] в валюте счёта (`baseAmount` не берётся),
+     * Для аналитики и главной: доходы и расходы по статьям за [from]..[to] в валюте счёта (`baseAmount` не берётся),
      * с операциями без статьи, и их число; переводы не считаются.
      */
     @Query(
@@ -122,24 +101,9 @@ interface CashDao {
     )
     fun reportSums(from: Long, to: Long): Flow<List<ReportSum>>
 
-    /** Суммы доходов и расходов по дням за [from]..[to], валюты — как в [categorySums]; переводы не считаются. */
-    @Query(
-        """
-        SELECT o.date AS date, (o.expenseAccountId IS NOT NULL) AS expense, $CODE AS currencyCode, SUM($AMOUNT) AS amount
-        FROM operations o
-        JOIN accounts a ON a.id = COALESCE(o.expenseAccountId, o.incomeAccountId)
-        JOIN currencies c ON c.id = a.currencyId
-        WHERE o.categoryId IS NOT NULL
-            AND (o.expenseAccountId IS NULL OR o.incomeAccountId IS NULL)
-            AND o.date BETWEEN :from AND :to
-        GROUP BY o.date, expense, currencyCode
-        """,
-    )
-    fun daySums(from: Long, to: Long): Flow<List<DaySum>>
-
     /**
      * Доходы и расходы по дням в валюте счёта, без пересчёта (`baseAmount` не берётся) и с операциями
-     * без статьи — для плашки «+/− за день» на главной и столбиков аналитики; переводы не считаются.
+     * без статьи — для плашки «+/− за день» на главной, столбиков аналитики и виджета; переводы не считаются.
      */
     @Query(
         """

@@ -71,6 +71,7 @@ fun AccountEditScreen(dao: CashDao, accountId: Long, onDone: () -> Unit) {
     var saveError by remember { mutableStateOf<String?>(null) }
     var pickCurrency by remember { mutableStateOf(false) } // «Другая…» — валюта из списка ISO
     val scope = rememberCoroutineScope()
+    val balance = remember { dao.balances() }.collectAsState(initial = emptyList()).value.find { it.accountId == accountId }
 
     LaunchedEffect(accountId, currencies) {
         if (currencies.isEmpty()) return@LaunchedEffect
@@ -214,7 +215,12 @@ fun AccountEditScreen(dao: CashDao, accountId: Long, onDone: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmArchive = false },
             title = { Text("Убрать «${a.name}» в архив?") },
-            text = { Text("Счёт пропадёт с главного экрана, операции останутся. Вернуть — меню → «Архив счетов».") },
+            text = {
+                // Остаток с копейками и при «Без копеек»: 0,40 ₴ не должны выглядеть нулём.
+                val rest = balance?.takeIf { it.balance != 0L }
+                    ?.let { "Остаток ${fmt(it.balance, it.precision, exact = true)} ${symbol(it.currencyCode)} перестанет входить в общий баланс. " }.orEmpty()
+                Text("Счёт пропадёт с главного экрана, операции останутся. ${rest}Вернуть — «Настройки» → «Учёт» → «Архив счетов».")
+            },
             dismissButton = { TextButton(onClick = { confirmArchive = false }) { Text("Отмена") } },
             confirmButton = {
                 TextButton(onClick = {

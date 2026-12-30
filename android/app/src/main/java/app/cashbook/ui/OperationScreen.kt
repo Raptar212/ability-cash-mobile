@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.cashbook.data.AccountBalance
 import app.cashbook.data.CashDao
 import app.cashbook.data.Operation
 import app.cashbook.data.OperationType
@@ -94,7 +95,8 @@ private val SAVE_HEIGHT = 68.dp // кнопка 52dp + отступы 8dp све
 
 /**
  * Ввод операции после перетаскивания [initialFrom] → [initialTo]; [editing] — правка существующей.
- * У расхода и дохода счёт меняется в окне. [onSaved] — новая операция записана (id, текст для
+ * Счёт меняется в окне: у расхода и дохода — всегда, у перевода (оба) — в правке и повторе.
+ * [onSaved] — новая операция записана (id, текст для
  * «Отменить»), вызывается перед [onDone]. [template] — новый ввод по образцу прежней операции
  * (суммы, статья, комментарий; дата — сегодня), не правка. [onRepeat] — «Повторить сегодня» в правке.
  * [onDeleted] — операция удалена сразу, без вопроса (для «Отменить»: сама операция и текст).
@@ -129,9 +131,10 @@ fun OperationScreen(
     var expr by rememberSaveable { mutableStateOf(seed?.let { toExpr(it.expenseAmount ?: it.incomeAmount!!) } ?: "") }
     var expr2 by rememberSaveable {
         mutableStateOf(
-            seed?.let { if (it.type == OperationType.TRANSFER) it.incomeAmount else it.baseAmount }?.let(::toExpr) ?: "",
+            seed?.let(::secondOf)?.let(::toExpr) ?: "",
         )
     }
+    var touched2 by rememberSaveable { mutableStateOf(false) } // вторую сумму правили руками
     var rateExpr by rememberSaveable { mutableStateOf("") }
     var ratePerFrom by rememberSaveable { mutableStateOf(true) }
     var rateFresh by rememberSaveable { mutableStateOf(true) } // первая клавиша в курсе вводит его заново
@@ -143,7 +146,10 @@ fun OperationScreen(
     var picking by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var commentFocused by remember { mutableStateOf(false) } // клавиатура открыта — калькулятор спрятан
-    var switched by rememberSaveable { mutableStateOf<Long?>(null) } // счёт, выбранный в окне
+    // Счета, выбранные в окне: списания и зачисления.
+    var switchedFrom by rememberSaveable { mutableStateOf<Long?>(null) }
+    var switchedTo by rememberSaveable { mutableStateOf<Long?>(null) }
+    val switched = switchedFrom != null || switchedTo != null
     var root by rememberSaveable { mutableStateOf<Long?>(null) } // верхняя статья, выбранная в окне
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -151,9 +157,9 @@ fun OperationScreen(
 
     val type0 = dropType(initialFrom, initialTo)
     // Счёт и верхняя статья, выбранные в окне, заменяют свою сторону перетаскивания.
-    val from = switched?.takeIf { type0 == OperationType.EXPENSE }?.let { Node(NodeKind.ACCOUNT, it) }
+    val from = switchedFrom?.let { Node(NodeKind.ACCOUNT, it) }
         ?: root?.takeIf { type0 == OperationType.INCOME }?.let { Node(NodeKind.INCOME, it) } ?: initialFrom
-    val to = switched?.takeIf { type0 == OperationType.INCOME }?.let { Node(NodeKind.ACCOUNT, it) }
+    val to = switchedTo?.let { Node(NodeKind.ACCOUNT, it) }
         ?: root?.takeIf { type0 == OperationType.EXPENSE }?.let { Node(NodeKind.EXPENSE, it) } ?: initialTo
 
     val accounts = balances?.associateBy { it.accountId } ?: return
@@ -167,19 +173,25 @@ fun OperationScreen(
         LaunchedEffect(Unit) { onDone() }
         return
     }
-    fun name(n: Node) = if (n.kind == NodeKind.ACCOUNT) accounts[n.id]?.name else cats.find { it.id == n.id }?.name
+    fun name(n: Node) = when {
+        n.kind == NodeKind.ACCOUNT -> accounts[n.id]?.name
+        n.id == NO_CATEGORY_ID -> NO_CATEGORY
+        else -> cats.find { it.id == n.id }?.name
+    }
     val amountAcc = fromAcc ?: toAcc!!
+    fun code(n: Node) = if (n.kind == NodeKind.ACCOUNT) accounts[n.id]?.currencyCode else null
+    val fee = isFeeTransfer(seed, listOf(from, to, initialFrom, initialTo).map(::code))
     // Вторая сумма: зачисление при обмене или расход/доход валютного счёта в базовой валюте.
     val (secondCode, secondPrecision) = when {
         type == OperationType.TRANSFER ->
-            if (fromAcc!!.currencyCode != toAcc!!.currencyCode) toAcc.currencyCode to toAcc.precision else null to 0
+            if (fee || fromAcc!!.currencyCode != toAcc!!.currencyCode) toAcc!!.currencyCode to toAcc.precision else null to 0
         base != null && amountAcc.currencyCode != base.code -> base.code to base.precision
         else -> null to 0
     }
     val two = secondCode != null
     // Старый расход/доход без пересчёта: правка не навязывает курс и вторую сумму.
     // Счёт сменили в окне — операция уже новая по счёту, курс и вторая сумма нужны как обычно.
-    val legacy = switched == null && editing != null && editing.type != OperationType.TRANSFER && editing.baseAmount == null
+    val legacy = !switched && editing != null && editing.type != OperationType.TRANSFER && editing.baseAmount == null
 
     // Курс по умолчанию — заданный в окне «Валюты» (пара, иначе через главную), иначе из последней
     // операции с этой парой валют (и заново при смене счёта).
@@ -188,11 +200,10 @@ fun OperationScreen(
     LaunchedEffect(amountAcc.currencyCode, secondCode) {
         if (secondCode == null || legacy || rateExpr.isNotEmpty()) return@LaunchedEffect
         // Правка — курс самой операции (стёрли вторую сумму — вернулись к нему), иначе последний.
-        // Счёт сменили в окне — пара валют уже другая, курс самой операции не годится.
-        val own = editing?.takeIf { switched == null }?.let { e ->
-            val second = if (e.type == OperationType.TRANSFER) e.incomeAmount else e.baseAmount
-            second?.let { rateOf(e.expenseAmount ?: e.incomeAmount!!, it) }
-        }
+        // Счёт сменили на другую валюту — пара уже другая, курс самой операции не годится. Комиссия — своя и в повторе.
+        val own = (editing ?: template?.takeIf { fee })
+            ?.takeIf { code(from) == code(initialFrom) && code(to) == code(initialTo) }
+            ?.let { e -> secondOf(e)?.let { rateOf(e.expenseAmount ?: e.incomeAmount!!, it) } }
         val preset = main?.let { pairRate(presets, it.code, amountAcc.currencyCode, secondCode) }
         val last = own ?: preset ?: dao.lastExchange(amountAcc.currencyCode, secondCode)?.let { rateFrom(it, amountAcc.currencyCode) }
         if (rateExpr.isNotEmpty()) return@LaunchedEffect // пока грузили, ввели руками
@@ -205,7 +216,10 @@ fun OperationScreen(
     }
 
     val amount = Calc.eval(expr, amountAcc.precision)
-    val manual = expr2.isNotEmpty()
+    // Записанная сумма — с тем же округлением, что и введённая: иначе лишний знак выглядел бы правкой.
+    val savedAmount = seed?.let { Calc.eval(toExpr(it.expenseAmount ?: it.incomeAmount!!), amountAcc.precision) }
+    val manual = keepsSecond(expr2, touched2, amount, savedAmount)
+    val shown2 = if (manual) expr2 else "" // прежняя вторая сумма при исправленной первой не показывается
     val typedRate = Calc.eval(rateExpr, 4)?.let { Rate(ratePerFrom, it) }
     val received = when {
         !two -> null
@@ -242,6 +256,7 @@ fun OperationScreen(
     fun save() {
         if (saving) return // повторное ✓ в том же кадре — без второй операции
         error = amountError(amount) ?: when {
+            rootCategory == NO_CATEGORY_ID -> "Выберите статью"
             !two -> null
             received == null && !manual -> if (legacy) null else "Укажите курс или сумму в $secondCode"
             else -> amountError(received)?.let { "$secondCode: $it" }
@@ -308,7 +323,7 @@ fun OperationScreen(
                         from.kind == NodeKind.INCOME -> from.id
                         else -> null
                     }
-                    if (category != null && onEditCategory != null) {
+                    if (category != null && category != NO_CATEGORY_ID && onEditCategory != null) {
                         IconButton(onClick = { onEditCategory(category) }, enabled = !saving) { Icon(Icons.Filled.Edit, "Изменить статью") }
                     }
                 },
@@ -321,35 +336,29 @@ fun OperationScreen(
             val topMax = if (commentFocused) maxHeight - SAVE_HEIGHT else (maxHeight - KEYPAD_MIN - SAVE_HEIGHT).coerceAtLeast(96.dp)
             Column(Modifier.fillMaxSize()) {
                 Column(Modifier.heightIn(max = topMax).verticalScroll(rememberScrollState())) {
-                    // Расход и доход: счёт меняется здесь (тап по статье берёт последний).
-                    val side = when (type) {
-                        OperationType.EXPENSE -> from.id
-                        OperationType.INCOME -> to.id
-                        OperationType.TRANSFER -> null
+                    // Счёт меняется здесь: расход и доход (тап по статье берёт последний), правка перевода — обе стороны.
+                    fun pick(newFrom: Long?, newTo: Long?) {
+                        val newCodes = accounts[newFrom]?.currencyCode to accounts[newTo]?.currencyCode
+                        // Другая валюта — курс и вторую сумму заново (эффект курса перезапустится
+                        // по смене валюты); та же — оставить, иначе курс пропал бы без перезагрузки.
+                        // Вернулись к валютам операции — её вторая сумма снова на месте.
+                        if (newCodes != fromAcc?.currencyCode to toAcc?.currencyCode) {
+                            expr2 = secondAfterSwitch(seed, code(initialFrom) to code(initialTo), newCodes)
+                            touched2 = false
+                            rateExpr = ""
+                            rateFresh = true
+                            field = FIELD_AMOUNT
+                        }
+                        switchedFrom = newFrom?.takeIf { it != initialFrom.id }
+                        switchedTo = newTo?.takeIf { it != initialTo.id }
+                        error = null
                     }
-                    if (side != null && active.size > 1) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item { Box(Modifier.padding(start = 8.dp)) }
-                            items(active, key = { it.accountId }) { a ->
-                                FilterChip(
-                                    selected = a.accountId == side,
-                                    onClick = {
-                                        if (a.accountId != side) {
-                                            // Другая валюта — курс и вторую сумму заново (эффект курса перезапустится
-                                            // по смене валюты); та же — оставить, иначе курс пропал бы без перезагрузки.
-                                            if (a.currencyCode != accounts[side]?.currencyCode) {
-                                                expr2 = ""
-                                                rateExpr = ""
-                                                rateFresh = true
-                                                field = FIELD_AMOUNT
-                                            }
-                                            switched = a.accountId
-                                            error = null
-                                        }
-                                    },
-                                    label = { Text("${a.name} · ${fmt(a.balance, 0)} ${symbol(a.currencyCode)}") },
-                                )
-                            }
+                    if (active.size > 1) when (type) {
+                        OperationType.EXPENSE -> AccountChips(null, active, from.id) { pick(it, null) }
+                        OperationType.INCOME -> AccountChips(null, active, to.id) { pick(null, it) }
+                        OperationType.TRANSFER -> if (seed != null) {
+                            AccountChips("Со счёта", active, from.id) { id -> pickTransfer(from.id, to.id, source = true, id).let { (f, t) -> pick(f, t) } }
+                            AccountChips("На счёт", active, to.id) { id -> pickTransfer(from.id, to.id, source = false, id).let { (f, t) -> pick(f, t) } }
                         }
                     }
                     val firstLabel = if (type == OperationType.INCOME) "Зачислить" else "Списать"
@@ -359,7 +368,7 @@ fun OperationScreen(
                     }
                     if (secondCode != null) {
                         val perFrom = if (manual) shownRate?.perFrom ?: ratePerFrom else ratePerFrom
-                        RateLine(
+                        if (!fee) RateLine(
                             rateText,
                             unit = if (perFrom) amountAcc.currencyCode else secondCode,
                             other = if (perFrom) secondCode else amountAcc.currencyCode,
@@ -376,7 +385,7 @@ fun OperationScreen(
                             OperationType.INCOME -> "Доход"
                         }
                         AmountLine(
-                            secondLabel, expr2, secondCode, secondPrecision, active = field == FIELD_SECOND,
+                            secondLabel, shown2, secondCode, secondPrecision, active = field == FIELD_SECOND,
                             hint = received?.takeIf { !manual }?.let(::toExpr),
                         ) {
                             field = FIELD_SECOND
@@ -393,7 +402,7 @@ fun OperationScreen(
                         OperationType.TRANSFER -> null
                     }
                     val roots = cats.filter { it.parentId == null && it.kind == rootKind }
-                    if (rootCategory != null && roots.size > 1) {
+                    if (rootCategory != null && (roots.size > 1 || rootCategory == NO_CATEGORY_ID)) {
                         // Открывается на текущей статье (слева — предыдущая), а не на первой из длинного ряда.
                         val rootsState = rememberLazyListState(roots.indexOfFirst { it.id == rootCategory }.coerceAtLeast(0))
                         LazyRow(
@@ -464,7 +473,10 @@ fun OperationScreen(
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             when {
                                 !two || field == FIELD_AMOUNT -> expr = ""
-                                field == FIELD_SECOND -> expr2 = ""
+                                field == FIELD_SECOND -> {
+                                    expr2 = ""
+                                    touched2 = true
+                                }
                                 else -> rateExpr = ""
                             }
                         },
@@ -473,7 +485,10 @@ fun OperationScreen(
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     when {
                         !two || field == FIELD_AMOUNT -> expr = Calc.press(expr, key)
-                        field == FIELD_SECOND -> expr2 = Calc.press(expr2, key)
+                        field == FIELD_SECOND -> {
+                            expr2 = Calc.press(shown2, key)
+                            touched2 = true
+                        }
                         rateFresh || manual -> {
                             // Курс вводится заново (⌫ — правит показанный); ручная вторая сумма сбрасывается.
                             if (manual) shownRate?.let { ratePerFrom = it.perFrom }
@@ -511,6 +526,24 @@ fun OperationScreen(
             },
             dismissButton = { TextButton(onClick = { picking = false }) { Text("Отмена") } },
         ) { DatePicker(state) }
+    }
+}
+
+/** Ряд активных счетов для смены счёта операции; [title] — подпись стороны перевода. */
+@Composable
+private fun AccountChips(title: String?, accounts: List<AccountBalance>, selected: Long, onPick: (Long) -> Unit) {
+    title?.let { Text(it, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 16.dp, top = 4.dp)) }
+    // Открывается на выбранном счёте (слева — предыдущий), как ряд статей.
+    val state = rememberLazyListState(accounts.indexOfFirst { it.accountId == selected }.coerceAtLeast(0))
+    LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Box(Modifier.padding(start = 8.dp)) }
+        items(accounts, key = { it.accountId }) { a ->
+            FilterChip(
+                selected = a.accountId == selected,
+                onClick = { if (a.accountId != selected) onPick(a.accountId) },
+                label = { Text("${a.name} · ${fmt(a.balance, 0)} ${symbol(a.currencyCode)}") },
+            )
+        }
     }
 }
 

@@ -212,6 +212,7 @@ fun OperationsScreen(
         if (days.isEmpty()) {
             val hint = when {
                 searching -> "Попробуйте другое слово, название статьи или сумму."
+                accounts.isEmpty() -> "Сначала заведите счёт: «+» у «Счета» на главном экране. Есть копия базы — «Настройки» → «Данные» → «Импорт копии базы»."
                 filter is OpsFilter.All -> "Перетащите счёт на статью на главном экране — трата появится здесь."
                 filter is OpsFilter.Account -> "Операций по счёту в этом месяце нет. «+» вверху — новый расход."
                 filter is OpsFilter.Category -> "Операций по статье в этом месяце нет. «+» вверху — новая операция."
@@ -405,8 +406,7 @@ fun EditOperationScreen(
 ) {
     val loaded by produceState<Pair<Operation, Pair<Node, Node>>?>(null, id) {
         val op = dao.operation(id)
-        val drop = op?.let { dropOf(it, dao.allCategories().first()) }
-        if (op == null || drop == null) onDone() else value = op to drop
+        if (op == null) onDone() else value = op to dropOf(op, dao.allCategories().first())
     }
     val (op, drop) = loaded ?: return
     OperationScreen(dao, drop.first, drop.second, onDone, editing = op, onRepeat = { onRepeat(op) }, onDeleted = onDeleted, onEditCategory = onEditCategory)
@@ -419,8 +419,7 @@ fun RepeatOperationScreen(
 ) {
     val loaded by produceState<Pair<Operation, Pair<Node, Node>>?>(null, id) {
         val op = dao.operation(id)
-        val drop = op?.let { dropOf(it, dao.allCategories().first()) }
-        if (op == null || drop == null) onDone() else value = op to drop
+        if (op == null) onDone() else value = op to dropOf(op, dao.allCategories().first())
     }
     val (op, drop) = loaded ?: return
     OperationScreen(

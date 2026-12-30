@@ -86,25 +86,6 @@ class BalanceTest {
         assertThrows(IllegalArgumentException::class.java) { Currency(code = "XXX", name = "x", precision = 5) }
     }
 
-    @Test fun categorySumsPerCurrencyWithoutTransfersAndOutsidePeriod() = runBlocking {
-        val salary = dao.insertCategory(Category(name = "Работа", kind = CategoryKind.INCOME))
-        add(Operation(date = 10, expenseAccountId = card, expenseAmount = Money.parse("100"), categoryId = food))
-        add(Operation(date = 11, expenseAccountId = cash, expenseAmount = Money.parse("50"), categoryId = food))
-        add(Operation(date = 12, expenseAccountId = dollars, expenseAmount = Money.parse("2"), categoryId = food))
-        add(Operation(date = 12, incomeAccountId = card, incomeAmount = Money.parse("1000"), categoryId = salary))
-        add(Operation(date = 40, expenseAccountId = card, expenseAmount = Money.parse("999"), categoryId = food)) // вне периода
-        add(Operation(date = 12, expenseAccountId = card, expenseAmount = Money.parse("5"), incomeAccountId = cash, incomeAmount = Money.parse("5")))
-        val sums = dao.categorySums(1, 31).first().map { Triple(it.categoryId, it.currencyCode, it.amount) }.toSet()
-        assertEquals(
-            setOf(
-                Triple(food, "UAH", Money.parse("150")),
-                Triple(food, "USD", Money.parse("2")),
-                Triple(salary, "UAH", Money.parse("1000")),
-            ),
-            sums,
-        )
-    }
-
     @Test fun nextPositionPerDay() = runBlocking {
         assertEquals(0, dao.nextPosition(7))
         add(Operation(date = 7, position = 0, incomeAccountId = card, incomeAmount = 1))
@@ -155,25 +136,6 @@ class BalanceTest {
         assertEquals(4, dao.accountsWithArchived().first().size)
     }
 
-    @Test fun daySumsSplitExpenseIncomeByCurrencyWithoutTransfers() = runBlocking {
-        val salary = dao.insertCategory(Category(name = "Работа", kind = CategoryKind.INCOME))
-        add(Operation(date = 10, expenseAccountId = card, expenseAmount = Money.parse("100"), categoryId = food))
-        add(Operation(date = 10, expenseAccountId = cash, expenseAmount = Money.parse("50"), categoryId = food))
-        add(Operation(date = 10, expenseAccountId = dollars, expenseAmount = Money.parse("2"), categoryId = food))
-        add(Operation(date = 10, incomeAccountId = card, incomeAmount = Money.parse("1000"), categoryId = salary))
-        add(Operation(date = 10, expenseAccountId = card, expenseAmount = Money.parse("5"), incomeAccountId = cash, incomeAmount = Money.parse("5")))
-        add(Operation(date = 40, expenseAccountId = card, expenseAmount = Money.parse("999"), categoryId = food)) // вне периода
-        val rows = dao.daySums(1, 31).first().map { listOf(it.date, it.expense, it.currencyCode, it.amount) }.toSet()
-        assertEquals(
-            setOf(
-                listOf(10L, true, "UAH", Money.parse("150")),
-                listOf(10L, true, "USD", Money.parse("2")),
-                listOf(10L, false, "UAH", Money.parse("1000")),
-            ),
-            rows,
-        )
-    }
-
     @Test fun dayTotalsCountUncategorizedButNotTransfers() = runBlocking {
         add(Operation(date = 10, expenseAccountId = card, expenseAmount = Money.parse("100"), categoryId = food))
         add(Operation(date = 10, expenseAccountId = card, expenseAmount = Money.parse("0,18"))) // без статьи
@@ -192,21 +154,6 @@ class BalanceTest {
         )
     }
 
-    @Test fun baseAmountGoesToReportsInBaseCurrencyButNotToBalance() = runBlocking {
-        add(Operation(date = 10, expenseAccountId = dollars, expenseAmount = Money.parse("10"), categoryId = food, baseAmount = Money.parse("415")))
-        add(Operation(date = 10, expenseAccountId = dollars, expenseAmount = Money.parse("2"), categoryId = food)) // без пересчёта
-        add(Operation(date = 10, expenseAccountId = card, expenseAmount = Money.parse("100"), categoryId = food))
-        assertEquals(
-            setOf(Triple(food, "UAH", Money.parse("515")), Triple(food, "USD", Money.parse("2"))),
-            dao.categorySums(1, 31).first().map { Triple(it.categoryId, it.currencyCode, it.amount) }.toSet(),
-        )
-        assertEquals(
-            setOf(listOf(10L, true, "UAH", Money.parse("515")), listOf(10L, true, "USD", Money.parse("2"))),
-            dao.daySums(1, 31).first().map { listOf(it.date, it.expense, it.currencyCode, it.amount) }.toSet(),
-        )
-        assertEquals(Money.parse("-12"), balance(dollars)) // остаток — в валюте счёта
-    }
-
     @Test fun reportSumsInAccountCurrencyWithUncategorizedAndWithoutTransfers() = runBlocking {
         add(Operation(date = 10, expenseAccountId = dollars, expenseAmount = Money.parse("10"), categoryId = food, baseAmount = Money.parse("415")))
         add(Operation(date = 11, incomeAccountId = dollars, incomeAmount = Money.parse("500"), baseAmount = Money.parse("20000"))) // без статьи
@@ -223,6 +170,7 @@ class BalanceTest {
             ),
             dao.reportSums(1, 31).first().toSet(),
         )
+        assertEquals(Money.parse("491"), balance(dollars)) // остаток — в валюте счёта
     }
 
     @Test fun lastAccountOfExpenseOrIncomeSkipsTransfersAndArchived() = runBlocking {
