@@ -2,12 +2,12 @@ package app.cashbook.ui
 
 import app.cashbook.data.AccountBalance
 import app.cashbook.data.Category
-import app.cashbook.data.CategorySum
 import app.cashbook.data.DaySum
 import app.cashbook.data.Exchange
 import app.cashbook.data.Money
 import app.cashbook.data.Operation
 import app.cashbook.data.OperationType
+import app.cashbook.data.ReportSum
 import app.cashbook.data.type
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -100,6 +100,36 @@ fun convert(amount: Long, rate: Rate, precision: Int): Long? {
     }
 }
 
+/**
+ * Вторая сумма сохранённой операции остаётся в силе, пока первая ([amount]) равна записанной [saved];
+ * первую исправили — вторая считается по курсу. Введённая руками ([touched]) главнее курса всегда.
+ */
+fun keepsSecond(second: String, touched: Boolean, amount: Long?, saved: Long?): Boolean =
+    second.isNotEmpty() && (touched || (amount != null && amount == saved))
+
+/** Вторая сумма записанной операции: зачисление перевода, у расхода и дохода — сумма в базовой валюте; null — нет. */
+fun secondOf(op: Operation): Long? = if (op.type == OperationType.TRANSFER) op.incomeAmount else op.baseAmount
+
+/**
+ * Вторая сумма (строка ввода) после смены счетов на другие валюты: вернулись к валютам операции [seed] —
+ * снова её сумма, иначе пусто (посчитается по курсу). Валюты — списания и зачисления, null — сторона статьи.
+ */
+fun secondAfterSwitch(seed: Operation?, original: Pair<String?, String?>, now: Pair<String?, String?>): String =
+    if (now == original) seed?.let(::secondOf)?.let(::toExpr).orEmpty() else ""
+
+/**
+ * Перевод [seed] в одной валюте с разными суммами (комиссия, из AbilityCash): в окне видны обе, иначе
+ * правка их уравняла бы. [codes] — валюты прежних и выбранных счетов: сменилась — это уже не он.
+ */
+fun isFeeTransfer(seed: Operation?, codes: List<String?>): Boolean =
+    seed?.type == OperationType.TRANSFER && seed.incomeAmount != seed.expenseAmount && codes.distinct().size == 1
+
+/** Счета перевода после выбора [id] для списания ([source]) или зачисления; выбран счёт другой стороны — меняются местами. */
+fun pickTransfer(from: Long, to: Long, source: Boolean, id: Long): Pair<Long, Long> = when {
+    source -> id to (if (id == to) from else to)
+    else -> (if (id == from) to else from) to id
+}
+
 /** Потолок суммы операции: остатки и суммы за месяц остаются в диапазоне `Money.format`. */
 val MAX_OPERATION = Money.parse("1000000000000")
 
@@ -113,13 +143,13 @@ fun amountError(amount: Long?): String? = when {
 
 /**
  * Свёртка сумм по статьям до верхнего уровня: id верхней статьи → (код валюты → сумма).
- * Подстатьи любой глубины складываются в своего верхнего предка.
+ * Подстатьи любой глубины складываются в своего верхнего предка; операции без статьи не входят.
  */
-fun rollUp(categories: List<Category>, sums: List<CategorySum>): Map<Long, Map<String, Long>> {
+fun rollUp(categories: List<Category>, sums: List<ReportSum>): Map<Long, Map<String, Long>> {
     val byId = categories.associateBy { it.id }
     val out = mutableMapOf<Long, MutableMap<String, Long>>()
     for (s in sums) {
-        val m = out.getOrPut(topCategory(byId, s.categoryId)) { mutableMapOf() }
+        val m = out.getOrPut(topCategory(byId, s.categoryId ?: continue)) { mutableMapOf() }
         m[s.currencyCode] = (m[s.currencyCode] ?: 0L) + s.amount
     }
     return out
@@ -132,12 +162,12 @@ fun topCategory(byId: Map<Long, Category>, id: Long): Long {
     return c.id // цикл в parentId — не зависаем
 }
 
-/** Перетаскивание, которым создаётся [op], — для окна правки; null — доход/расход без статьи. */
-fun dropOf(op: Operation, categories: List<Category>): Pair<Node, Node>? {
-    val top = op.categoryId?.let { topCategory(categories.associateBy { c -> c.id }, it) }
+/** Перетаскивание, которым создаётся [op], — для окна правки; доход/расход без статьи или на удалённой — с [NO_CATEGORY_ID]. */
+fun dropOf(op: Operation, categories: List<Category>): Pair<Node, Node> {
+    val top = topKey(categories.associateBy { it.id }, op.categoryId)
     return when (op.type) {
-        OperationType.INCOME -> top?.let { Node(NodeKind.INCOME, it) to Node(NodeKind.ACCOUNT, op.incomeAccountId!!) }
-        OperationType.EXPENSE -> top?.let { Node(NodeKind.ACCOUNT, op.expenseAccountId!!) to Node(NodeKind.EXPENSE, it) }
+        OperationType.INCOME -> Node(NodeKind.INCOME, top) to Node(NodeKind.ACCOUNT, op.incomeAccountId!!)
+        OperationType.EXPENSE -> Node(NodeKind.ACCOUNT, op.expenseAccountId!!) to Node(NodeKind.EXPENSE, top)
         OperationType.TRANSFER -> Node(NodeKind.ACCOUNT, op.expenseAccountId!!) to Node(NodeKind.ACCOUNT, op.incomeAccountId!!)
     }
 }

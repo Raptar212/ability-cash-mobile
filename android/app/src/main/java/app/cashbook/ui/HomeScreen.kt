@@ -1,6 +1,7 @@
 package app.cashbook.ui
 
 import android.os.SystemClock
+import android.widget.Toast
 import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -122,6 +123,9 @@ fun onCircle(color: Color) = if (color == AccountColor) Color(0xFF3D2A00) else C
 
 private val BubbleSize = 56.dp
 
+/** Операцию начали, а счетов ещё нет. */
+const val NO_ACCOUNTS = "Сначала заведите счёт: «+» у «Счета» на главном экране"
+
 /**
  * «Без копеек» (Настройки → Внешний вид): суммы на экранах и в виджете — целыми, с округлением.
  * Только показ: в базе и при вводе копейки остаются. Хранится в SharedPreferences `app`;
@@ -178,6 +182,7 @@ private fun bump(phase: Float) = sin(PI * phase).toFloat()
 @Composable
 fun HomeScreen(
     dao: CashDao,
+    today: Long, // epochDay; после полуночи новый приходит при возврате в приложение
     onAccount: (Long) -> Unit,
     onCategoryFeed: (Long) -> Unit, // долгий тап по статье — её лента (расход или доход)
     onNewAccount: () -> Unit,
@@ -188,15 +193,15 @@ fun HomeScreen(
     onPulsed: () -> Unit = {},
 ) {
     var newCategory by remember { mutableStateOf<CategoryKind?>(null) } // «+» в заголовке «Доходы»/«Расходы»
-    val month = remember {
-        val now = LocalDate.now()
+    val month = remember(today) {
+        val now = LocalDate.ofEpochDay(today)
         now.withDayOfMonth(1).toEpochDay() to now.withDayOfMonth(now.lengthOfMonth()).toEpochDay()
     }
     val balances by remember { dao.balances() }.collectAsState(initial = emptyList())
     val categories by remember { dao.allCategories() }.collectAsState(initial = emptyList())
-    val sums by remember { dao.categorySums(month.first, month.second) }.collectAsState(initial = emptyList())
-    val today = remember { LocalDate.now().toEpochDay() }
-    val dayTotals by remember { dao.dayTotals(today, today) }.collectAsState(initial = emptyList())
+    // В валюте счёта, без пересчёта — как в «Аналитике» и на виджете.
+    val sums by remember(month) { dao.reportSums(month.first, month.second) }.collectAsState(initial = emptyList())
+    val dayTotals by remember(today) { dao.dayTotals(today, today) }.collectAsState(initial = emptyList())
     val currencies by remember { dao.currencies() }.collectAsState(initial = emptyList())
     // Эксперимент «счета карточками» — читается при входе на главный (переключают в настройках).
     val context = LocalContext.current
@@ -205,14 +210,15 @@ fun HomeScreen(
     val colorById = accountColors.associate { it.id to Color(accountArgb(it.id, it.color)) }
 
     val precisions = currencies.associate { it.code to it.precision }
-    val rolled = remember(categories, sums) { rollUp(categories, sums) }
+    val order = currencies.inOrder().map { it.code } // валюты под кружками — в порядке окна «Валюты»
+    val rolled = remember(categories, sums, order) { rollUp(categories, sums.sortedBy { order.indexOf(it.currencyCode) }) }
     val tops = categories.filter { it.parentId == null }
     val incomeCells = tops.filter { it.kind == CategoryKind.INCOME }.map {
-        Cell(Node(NodeKind.INCOME, it.id), it.name, multi(rolled[it.id], precisions, compact = true), IncomeColor, icon = categoryIcon(it.icon))
+        Cell(Node(NodeKind.INCOME, it.id), it.name, multi(rolled[it.id], precisions, compact = true, sep = "\n"), IncomeColor, icon = categoryIcon(it.icon))
     }.withInitials()
     val expenseTops = tops.filter { it.kind == CategoryKind.EXPENSE }
     val expenseCells = expenseTops.map {
-        Cell(Node(NodeKind.EXPENSE, it.id), it.name, multi(rolled[it.id], precisions, compact = true), ExpenseColor, icon = categoryIcon(it.icon))
+        Cell(Node(NodeKind.EXPENSE, it.id), it.name, multi(rolled[it.id], precisions, compact = true, sep = "\n"), ExpenseColor, icon = categoryIcon(it.icon))
     }.withInitials()
     val accountCells = balances.inUserOrder().map {
         // На кружке счёта — знак его валюты (₴, $, €; прочие — код): различает счета по валюте, имя — подпись.
@@ -316,7 +322,11 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     fun tapCategory(node: Node) = scope.launch {
         val expense = node.kind == NodeKind.EXPENSE
-        val account = dao.lastAccount(expense) ?: balances.firstOrNull()?.accountId ?: return@launch
+        val account = dao.lastAccount(expense) ?: dao.balances().first().firstOrNull()?.accountId
+        if (account == null) {
+            Toast.makeText(context, NO_ACCOUNTS, Toast.LENGTH_LONG).show()
+            return@launch
+        }
         val acc = Node(NodeKind.ACCOUNT, account)
         if (expense) onDrop(acc, node) else onDrop(node, acc)
     }
@@ -593,8 +603,9 @@ private fun Grid(
                         val pulsing = c.node in pulse
                         Circle(c, Modifier.padding(4.dp), highlighted = c.node == hover, pulse = if (pulsing) pulsePhase else null)
                         val amountColor = if (c.negative) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                        Text(
-                            c.amount,
+                        // Строка на валюту — отдельным текстом: длинное число обрезается «…», а не рвётся по разрядам.
+                        for (line in c.amount.lines()) Text(
+                            line,
                             style = MaterialTheme.typography.labelMedium,
                             // Фаза читается в композиции: ряд перерисуется ~600 мс раз за пульс — приемлемо.
                             color = if (pulsing) lerp(amountColor, MaterialTheme.colorScheme.primary, bump(pulsePhase())) else amountColor,

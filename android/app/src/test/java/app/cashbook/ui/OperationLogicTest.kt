@@ -3,12 +3,12 @@ package app.cashbook.ui
 import app.cashbook.data.AccountBalance
 import app.cashbook.data.Category
 import app.cashbook.data.CategoryKind
-import app.cashbook.data.CategorySum
 import app.cashbook.data.DaySum
 import app.cashbook.data.Exchange
 import app.cashbook.data.Money
 import app.cashbook.data.Operation
 import app.cashbook.data.OperationType
+import app.cashbook.data.ReportSum
 import app.cashbook.data.type
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -108,10 +108,11 @@ class OperationLogicTest {
         val r = rollUp(
             tree,
             listOf(
-                CategorySum(13, "UAH", m("10")),
-                CategorySum(15, "UAH", m("5")),   // внук → Продукты
-                CategorySum(19, "USD", m("2")),
-                CategorySum(27, "UAH", m("7")),
+                ReportSum(13, true, "UAH", m("10"), 1),
+                ReportSum(15, true, "UAH", m("5"), 1),   // внук → Продукты
+                ReportSum(19, true, "USD", m("2"), 1),
+                ReportSum(null, true, "UAH", m("99"), 1), // без статьи — ни под одним кружком
+                ReportSum(27, true, "UAH", m("7"), 1),
             ),
         )
         assertEquals(mapOf("UAH" to m("15"), "USD" to m("2")), r[13])
@@ -126,6 +127,44 @@ class OperationLogicTest {
         assertEquals(emptyList<Pair<Category, Int>>(), descendants(tree, 27))
     }
 
+    /** Правка обмена 100 $ → 4 150 ₴: исправили первую сумму — вторая идёт по курсу операции. */
+    @Test fun editedAmountDropsSavedSecondUnlessTyped() {
+        val saved = m("100")
+        assertEquals(true, keepsSecond("4150", touched = false, amount = saved, saved = saved)) // правят только комментарий
+        assertEquals(false, keepsSecond("4150", touched = false, amount = m("10"), saved = saved))
+        assertEquals(m("415"), convert(m("10"), rateOf(saved, m("4150")), 2))
+        assertEquals(true, keepsSecond("400", touched = true, amount = m("10"), saved = saved)) // вторую ввели сами
+        assertEquals(false, keepsSecond("", touched = true, amount = saved, saved = saved)) // стёрли — по курсу
+        assertEquals(false, keepsSecond("4150", touched = false, amount = null, saved = saved)) // выражение не дописано
+        assertEquals(true, keepsSecond("415", touched = true, amount = m("10"), saved = null)) // новая операция
+    }
+
+    @Test fun feeTransferOnlyInSameCurrencyWithDifferentAmounts() {
+        val fee = Operation(date = 1, expenseAccountId = 10, expenseAmount = m("1000"), incomeAccountId = 11, incomeAmount = m("990"))
+        val uah = List(4) { "UAH" }
+        assertEquals(true, isFeeTransfer(fee, uah))
+        assertEquals(m("990"), secondOf(fee))
+        assertEquals(false, isFeeTransfer(fee, listOf("USD", "UAH", "UAH", "UAH"))) // счёт сменили на долларовый
+        assertEquals(false, isFeeTransfer(fee.copy(incomeAmount = m("1000")), uah))
+        assertEquals(false, isFeeTransfer(null, uah))
+        assertEquals(m("415"), secondOf(Operation(date = 1, expenseAccountId = 10, expenseAmount = m("10"), baseAmount = m("415"))))
+    }
+
+    @Test fun switchingBackToOperationCurrenciesRestoresSecond() {
+        val exchange = Operation(date = 1, expenseAccountId = 10, expenseAmount = m("100"), incomeAccountId = 11, incomeAmount = m("4150"))
+        val original = "USD" to "UAH"
+        assertEquals("", secondAfterSwitch(exchange, original, "EUR" to "UAH"))
+        assertEquals("4150", secondAfterSwitch(exchange, original, "USD" to "UAH"))
+        assertEquals("", secondAfterSwitch(null, original, original)) // новая операция
+    }
+
+    @Test fun pickTransferChangesSideOrSwaps() {
+        assertEquals(12L to 11L, pickTransfer(10, 11, source = true, id = 12))
+        assertEquals(10L to 12L, pickTransfer(10, 11, source = false, id = 12))
+        assertEquals(11L to 10L, pickTransfer(10, 11, source = true, id = 11)) // тот же счёт на обеих сторонах невозможен
+        assertEquals(11L to 10L, pickTransfer(10, 11, source = false, id = 10))
+    }
+
     @Test fun dropOfRestoresNodesWithTopCategory() {
         val tree = tree + Category(id = 2, name = "Работа", kind = CategoryKind.INCOME)
         val bread = Operation(date = 1, expenseAccountId = 10, expenseAmount = m("20"), categoryId = 15)
@@ -134,9 +173,11 @@ class OperationLogicTest {
         assertEquals(income to card, dropOf(salary, tree))
         val transfer = Operation(date = 1, expenseAccountId = 10, expenseAmount = m("5"), incomeAccountId = 11, incomeAmount = m("5"))
         assertEquals(card to cash, dropOf(transfer, tree))
-        assertNull(dropOf(Operation(date = 1, expenseAccountId = 10, expenseAmount = m("1")), tree)) // без статьи
+        // Без статьи — открывается, статью выбирают в окне.
+        assertEquals(card to Node(NodeKind.EXPENSE, NO_CATEGORY_ID), dropOf(Operation(date = 1, expenseAccountId = 10, expenseAmount = m("1")), tree))
+        assertEquals(Node(NodeKind.INCOME, NO_CATEGORY_ID) to card, dropOf(Operation(date = 1, incomeAccountId = 10, incomeAmount = m("1")), tree))
         // Пересборка из восстановленного перетаскивания даёт ту же операцию.
-        val (from, to) = dropOf(bread, tree)!!
+        val (from, to) = dropOf(bread, tree)
         assertEquals(bread.copy(createdAt = 0), buildOperation(from, to, m("20"), null, 15, 1, 0, "").copy(createdAt = 0))
     }
 

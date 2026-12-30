@@ -31,7 +31,8 @@ class BalanceWidget : AppWidgetProvider() {
                 // файла — и приложение осталось бы на удалённом старом файле.
                 val dao = synchronized(Backup) { AppDatabase.get(context) }.dao()
                 val month = YearMonth.now()
-                val expenses = dao.daySums(month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay()).first()
+                // В валюте счёта, без пересчёта — как итоги «Истории».
+                val expenses = dao.dayTotals(month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay()).first()
                     .filter { it.expense }
                     .groupBy({ it.currencyCode }, { it.amount })
                     .mapValues { it.value.sum() }

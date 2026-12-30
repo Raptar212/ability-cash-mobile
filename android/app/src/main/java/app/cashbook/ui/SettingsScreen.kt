@@ -139,7 +139,7 @@ fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onWidget: () 
             }
             ListItem(
                 headlineContent = { Text("Счета карточками") },
-                supportingContent = { Text("Эксперимент: на главной счета — карточки в ленте, листается по кругу") },
+                supportingContent = { Text("Эксперимент: на главной счета — карточки в ленте") },
                 trailingContent = { Switch(checked = cards, onCheckedChange = ::setCards) },
                 colors = plaqueListColors(),
                 modifier = Modifier.clickable { setCards(!cards) },

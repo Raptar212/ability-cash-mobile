@@ -28,7 +28,7 @@ const val NO_CATEGORY = "Без статьи"
 const val NO_CATEGORY_ID = -1L
 
 /** Строка верхнего уровня для статьи [cat]: её верхний предок; без статьи или удалена — [NO_CATEGORY_ID]. */
-private fun topKey(byId: Map<Long, Category>, cat: Long?): Long =
+internal fun topKey(byId: Map<Long, Category>, cat: Long?): Long =
     if (cat == null || cat !in byId) NO_CATEGORY_ID else topCategory(byId, cat)
 
 /**
