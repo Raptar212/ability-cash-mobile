@@ -10,7 +10,7 @@ import java.math.RoundingMode
 /** Валюта из встроенного списка: код ISO-4217, название, знак на кружке, знаков после запятой. */
 data class IsoCurrency(val code: String, val name: String, val symbol: String, val precision: Int = 2)
 
-/** Популярные валюты: заводятся в базе, когда их выбирают (счёт, «+» в окне «Валюты»). */
+/** Популярные валюты: заводятся в базе, когда их выбирают (счёт, «Настройка приложения» → «Валюты»). */
 val ISO_CURRENCIES = listOf(
     IsoCurrency("UAH", "Гривна", "₴"),
     IsoCurrency("USD", "Доллар США", "$"),
@@ -80,6 +80,14 @@ fun rateOfRatio(r: BigDecimal): Rate? = try {
     }
 } catch (e: ArithmeticException) {
     null
+}
+
+/** «1 $ = 41,5 ₴»; курс посчитан через главную [main] или округлён до нуля — «≈»; null — курса нет. */
+fun ratioLine(rates: List<PairRate>, main: String, from: String, to: String): String? {
+    val r = pairRatio(rates, main, from, to) ?: return null
+    val text = ratioText(r)
+    val exact = direct(rates, from, to) != null && !text.startsWith("≈")
+    return "1 ${symbol(from)} ${if (exact) "=" else "≈"} ${text.removePrefix("≈")} ${symbol(to)}"
 }
 
 /** «0,0241» — [r] с 4 знаками после запятой, без хвостовых нулей; меньше 0,0001 — «≈0». */

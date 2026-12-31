@@ -7,7 +7,6 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,11 +20,9 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -34,19 +31,17 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import app.cashbook.data.AccountBalance
-import app.cashbook.data.CashDao
 import app.cashbook.reminder.Reminder
-import app.cashbook.widget.BalanceWidget
 import java.time.LocalTime
 
 /**
@@ -112,53 +107,6 @@ internal fun SettingsScaffold(title: String, onBack: (() -> Unit)?, content: @Co
     ) { padding -> Column(Modifier.padding(padding)) { content() } }
 }
 
-/** Настройки → «Внешний вид»: тема приложения (сохраняет вызывающий) и переход к настройкам виджета. */
-@Composable
-fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onWidget: () -> Unit, onBack: () -> Unit) {
-    SettingsScaffold("Внешний вид", onBack) {
-        Section {
-            Text("Тема", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp))
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (t in AppTheme.entries) {
-                    FilterChip(selected = theme == t, onClick = { onTheme(t) }, label = { Text(t.title) })
-                }
-            }
-        }
-        Section {
-            ListItem(
-                headlineContent = { Text("Виджет") },
-                supportingContent = { Text("Что видно на виджете «Баланс»") },
-                colors = plaqueListColors(),
-                modifier = Modifier.clickable(onClick = onWidget),
-            )
-            val context = LocalContext.current
-            var cards by remember { mutableStateOf(AccountCards.enabled(context)) }
-            fun setCards(on: Boolean) {
-                cards = on
-                AccountCards.save(context, on)
-            }
-            ListItem(
-                headlineContent = { Text("Счета карточками") },
-                supportingContent = { Text("Эксперимент: на главной счета — карточки в ленте") },
-                trailingContent = { Switch(checked = cards, onCheckedChange = ::setCards) },
-                colors = plaqueListColors(),
-                modifier = Modifier.clickable { setCards(!cards) },
-            )
-            fun setKopecks(on: Boolean) {
-                Kopecks.save(context, on)
-                BalanceWidget.refresh(context)
-            }
-            ListItem(
-                headlineContent = { Text("Без копеек") },
-                supportingContent = { Text("Суммы целыми, с округлением; в базе и при вводе копейки остаются") },
-                trailingContent = { Switch(checked = Kopecks.hidden, onCheckedChange = ::setKopecks) },
-                colors = plaqueListColors(),
-                modifier = Modifier.clickable { setKopecks(!Kopecks.hidden) },
-            )
-        }
-    }
-}
-
 /** Настройки → «Напоминание»: раз в день «Запишите свои траты за сегодня» в выбранное время. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -222,53 +170,19 @@ fun ReminderScreen(onBack: () -> Unit) {
     }
 }
 
-/** Настройки → «Порядок счетов»: стрелки ↑ ↓; каждое изменение сразу сохраняется (и на виджете). */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Порядок списка стрелками ↑ ↓; [onOrder] — новый порядок целиком. Стоит в колонке вызывающего. */
 @Composable
-fun AccountOrderScreen(dao: CashDao, onBack: () -> Unit) {
-    val context = LocalContext.current
-    val balances by remember { dao.balances() }.collectAsState(initial = null)
-    var order by remember { mutableStateOf(AccountOrder.load(context)) }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
-                title = { Text("Порядок счетов") },
-            )
-        },
-    ) { padding ->
-        val accs = AccountOrder.sort(balances ?: return@Scaffold, order) { it.accountId }
-        fun move(from: Int, to: Int) {
-            val ids = accs.map { it.accountId }.toMutableList()
-            ids.add(to, ids.removeAt(from))
-            order = ids
-            AccountOrder.save(context, ids)
-            BalanceWidget.refresh(context)
+internal fun <T> OrderRows(items: List<T>, id: (T) -> Long, title: (T) -> String, onOrder: (List<Long>) -> Unit) {
+    for ((i, item) in items.withIndex()) key(id(item)) {
+        fun move(to: Int) {
+            val ids = items.map(id).toMutableList()
+            ids.add(to, ids.removeAt(i))
+            onOrder(ids)
         }
-        if (accs.isEmpty()) {
-            Text("Счетов нет", Modifier.padding(padding).padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            return@Scaffold
-        }
-        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
-            itemsIndexed(accs, key = { _, a -> a.accountId }) { i, a ->
-                ListItem(
-                    headlineContent = { Text(a.name) },
-                    supportingContent = { Text("${fmt(a.balance, 0)} ${symbol(a.currencyCode)}") },
-                    trailingContent = {
-                        Row {
-                            IconButton(onClick = { move(i, i - 1) }, enabled = i > 0) {
-                                Icon(Icons.Filled.KeyboardArrowUp, "«${a.name}» выше")
-                            }
-                            IconButton(onClick = { move(i, i + 1) }, enabled = i < accs.lastIndex) {
-                                Icon(Icons.Filled.KeyboardArrowDown, "«${a.name}» ниже")
-                            }
-                        }
-                    },
-                    colors = plaqueListColors(),
-                    modifier = Modifier.plaqueItem(first = i == 0, last = i == accs.lastIndex),
-                )
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title(item), modifier = Modifier.weight(1f))
+            IconButton(enabled = i > 0, onClick = { move(i - 1) }) { Icon(Icons.Filled.KeyboardArrowUp, "«${title(item)}» выше") }
+            IconButton(enabled = i < items.lastIndex, onClick = { move(i + 1) }) { Icon(Icons.Filled.KeyboardArrowDown, "«${title(item)}» ниже") }
         }
     }
 }

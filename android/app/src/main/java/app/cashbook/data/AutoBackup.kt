@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Environment
 import android.provider.DocumentsContract
 import java.time.Instant
 import java.time.LocalDateTime
@@ -51,6 +52,33 @@ object AutoBackup {
     }
 
     fun folder(context: Context): Uri? = prefs(context).getString(FOLDER, null)?.let(Uri::parse)
+
+    /**
+     * Папка автокопии путём для показа. [id] — документ дерева SAF: «primary:Download/Cashbook», «1234-5678:Копии»,
+     * «home:…» (Документы), «raw:/storage/…» («Загрузки»). У облаков пути нет — говорим, чья это папка.
+     */
+    fun folderPath(authority: String?, id: String, primary: String): String {
+        val rel = id.substringAfter(':', "")
+        return when {
+            authority == "com.android.externalstorage.documents" -> when (val volume = id.substringBefore(':')) {
+                "primary" -> primary
+                "home" -> "$primary/Documents"
+                else -> "/storage/$volume"
+            } + if (rel.isEmpty()) "" else "/$rel"
+            id.startsWith("raw:") -> rel
+            id == "downloads" -> "$primary/Download"
+            // Android 10+: у папки внутри «Загрузок» только номер (msd:123), имени в id нет.
+            authority == "com.android.providers.downloads.documents" -> "внутри $primary/Download"
+            else -> "в другом приложении ($authority)"
+        }
+    }
+
+    /** Путь к папке автокопии для показа; null — автокопия выключена. */
+    fun path(context: Context): String? = folder(context)?.let {
+        @Suppress("DEPRECATION") // нужен только текст пути: читаем и пишем через SAF
+        val primary = Environment.getExternalStorageDirectory().path
+        folderPath(it.authority, DocumentsContract.getTreeDocumentId(it), primary)
+    }
 
     fun status(context: Context): String {
         val p = prefs(context)

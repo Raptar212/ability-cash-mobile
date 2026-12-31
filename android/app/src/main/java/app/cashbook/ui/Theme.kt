@@ -91,7 +91,7 @@ private val CashbookTypography = Typography().run {
     )
 }
 
-/** Тема приложения (Настройки → Внешний вид); хранится в SharedPreferences `app`. Виджет — своя настройка. */
+/** Тема приложения (Настройки → Настройка приложения → Вид); хранится в SharedPreferences `app`. Виджет — своя настройка. */
 enum class AppTheme(val title: String) {
     SYSTEM("Как в системе"),
     LIGHT("Светлая"),

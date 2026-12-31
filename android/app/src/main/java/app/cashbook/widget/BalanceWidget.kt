@@ -13,6 +13,7 @@ import app.cashbook.MainActivity
 import app.cashbook.R
 import app.cashbook.data.AppDatabase
 import app.cashbook.data.Backup
+import app.cashbook.data.CashDao
 import app.cashbook.ui.AccountOrder
 import app.cashbook.ui.Kopecks
 import kotlinx.coroutines.CoroutineScope
@@ -21,7 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 
-/** Виджет «Баланс»: что на нём видно — [WidgetSettings] (меню приложения → «Виджет»). */
+/** Виджет «Баланс»: что на нём видно — [WidgetSettings] (Настройки → Настройка приложения → Виджет). */
 class BalanceWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val pending = goAsync()
@@ -30,16 +31,9 @@ class BalanceWidget : AppWidgetProvider() {
                 // Под замком Backup.restore: иначе база может открыться между reset() и заменой
                 // файла — и приложение осталось бы на удалённом старом файле.
                 val dao = synchronized(Backup) { AppDatabase.get(context) }.dao()
-                val month = YearMonth.now()
-                // В валюте счёта, без пересчёта — как итоги «Истории».
-                val expenses = dao.dayTotals(month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay()).first()
-                    .filter { it.expense }
-                    .groupBy({ it.currencyCode }, { it.amount })
-                    .mapValues { it.value.sum() }
-                val precisions = dao.currencies().first().associate { it.code to it.precision }
-                Kopecks.load(context) // процесс мог подняться ради виджета, без MainActivity
                 val settings = WidgetSettings.load(context)
-                val views = views(context, widgetContent(settings, AccountOrder.sort(dao.balances().first(), AccountOrder.load(context)) { it.accountId }, expenses, precisions), settings.theme)
+                // Копейки — сохранённые, а не Kopecks.hidden: там может быть неприменённый черновик настроек.
+                val views = views(context, load(dao, settings, AccountOrder.load(context), Kopecks.saved(context)), settings.theme)
                 for (id in ids) manager.updateAppWidget(id, views)
             } catch (e: Exception) {
                 Log.w("BalanceWidget", "Не обновился, остаётся прежнее значение", e)
@@ -64,6 +58,19 @@ class BalanceWidget : AppWidgetProvider() {
             )
         }
 
+        /** Содержимое виджета по базе: счета в порядке [order], расходы текущего месяца. */
+        suspend fun load(dao: CashDao, settings: WidgetSettings, order: List<Long>, hideKopecks: Boolean): WidgetContent {
+            val month = YearMonth.now()
+            // В валюте счёта, без пересчёта — как итоги «Истории».
+            val expenses = dao.dayTotals(month.atDay(1).toEpochDay(), month.atEndOfMonth().toEpochDay()).first()
+                .filter { it.expense }
+                .groupBy({ it.currencyCode }, { it.amount })
+                .mapValues { it.value.sum() }
+            val precisions = dao.currencies().first().associate { it.code to it.precision }
+            val balances = AccountOrder.sort(dao.balances().first(), order) { it.accountId }
+            return widgetContent(settings, balances, expenses, precisions, hideKopecks)
+        }
+
         /**
          * Цвета темы: фон (непрозрачный цвет + прозрачность 0..255, 0 — без фона), основной текст,
          * подписи; SYSTEM — null, всё из ресурсов (values-night). Только числа, без id ресурсов:
@@ -78,7 +85,8 @@ class BalanceWidget : AppWidgetProvider() {
             WidgetTheme.TRANSPARENT -> Palette(0, 0, 0xFFFFFFFF.toInt(), 0xFFEEEEEE.toInt())
         }
 
-        private fun views(context: Context, c: WidgetContent, theme: WidgetTheme) =
+        /** Сам виджет; [clicks] = false — просмотр в настройках: нажатия ничего не открывают. */
+        fun views(context: Context, c: WidgetContent, theme: WidgetTheme, clicks: Boolean = true) =
             // «Прозрачный» — текст прямо на обоях: макет с тенью, иначе на светлых обоях не прочитать.
             RemoteViews(
                 context.packageName,
@@ -104,13 +112,15 @@ class BalanceWidget : AppWidgetProvider() {
                     for (id in listOf(R.id.title, R.id.expenses)) setTextColor(id, p.muted)
                 }
 
+                setViewVisibility(R.id.add, if (c.addAccountId == null) View.GONE else View.VISIBLE)
+                if (!clicks) return@apply
+
                 val open = PendingIntent.getActivity(
                     context, 0, Intent(context, MainActivity::class.java),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
                 setOnClickPendingIntent(android.R.id.background, open)
 
-                setViewVisibility(R.id.add, if (c.addAccountId == null) View.GONE else View.VISIBLE)
                 if (c.addAccountId != null) {
                     // Свежая задача: быстрый ввод не ложится поверх открытого экрана приложения.
                     val add = Intent(context, MainActivity::class.java)

@@ -1,8 +1,11 @@
 package app.cashbook
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -51,7 +54,7 @@ import app.cashbook.ui.AccountEditScreen
 import app.cashbook.ui.AppTheme
 import app.cashbook.ui.BottomBar
 import app.cashbook.ui.Tab
-import app.cashbook.ui.AppearanceScreen
+import app.cashbook.ui.AppSettingsScreen
 import app.cashbook.ui.ReminderScreen
 import app.cashbook.data.CategoryKind
 import app.cashbook.ui.ArchivedAccountsScreen
@@ -65,7 +68,6 @@ import app.cashbook.ui.DayStatsSheet
 import app.cashbook.ui.HomeScreen
 import app.cashbook.ui.Kopecks
 import app.cashbook.ui.LimitView
-import app.cashbook.ui.LimitsScreen
 import app.cashbook.ui.NO_ACCOUNTS
 import app.cashbook.ui.OperationScreen
 import app.cashbook.ui.RepeatOperationScreen
@@ -76,7 +78,6 @@ import app.cashbook.ui.Node
 import app.cashbook.ui.NodeKind
 import app.cashbook.ui.QuickExpenseScreen
 import app.cashbook.ui.TransferTargetScreen
-import app.cashbook.ui.AccountOrderScreen
 import app.cashbook.ui.SettingsItem
 import app.cashbook.ui.SettingsScreen
 import app.cashbook.ui.UpdatesScreen
@@ -84,9 +85,8 @@ import app.cashbook.update.InstallStatusReceiver
 import app.cashbook.update.Outcome
 import app.cashbook.update.SelfUpdate
 import app.cashbook.update.Updates
-import app.cashbook.ui.WidgetSettingsScreen
+import app.cashbook.ui.CURRENCY_TAB
 import app.cashbook.ui.CurrencyScreen
-import app.cashbook.ui.CurrencySettingsScreen
 import app.cashbook.widget.BalanceWidget
 import app.cashbook.ui.decodeDrop
 import app.cashbook.ui.encodeDrop
@@ -190,8 +190,7 @@ class MainActivity : ComponentActivity() {
                 // Состояние аналитики (период, статья, открытое окно) переживает уход на правку операции;
                 // уход с вкладки его сбрасывает — как было, когда экран просто выходил из композиции.
                 val chartsState = rememberSaveableStateHolder()
-                var widgetSettings by rememberSaveable { mutableStateOf(false) }
-                // Окно «Валюты» с плашки «Баланс»: "main" — кружки и конвертер, "settings" — его ⚙.
+                // Окно «Валюты и калькулятор» с плашки «Баланс»: "main" — само окно, "settings" — его ⚙.
                 var currencyScreen by rememberSaveable { mutableStateOf<String?>(null) }
                 var categoriesKind by rememberSaveable { mutableStateOf<CategoryKind?>(null) } // экран «Статьи»
                 var editCategory by rememberSaveable { mutableStateOf<Long?>(null) } // форма статьи (✎ в её ленте)
@@ -200,7 +199,6 @@ class MainActivity : ComponentActivity() {
                 // Настройки — вкладка; пункты открываются поверх, «Назад» возвращает в настройки.
                 var settings by rememberSaveable { mutableStateOf(false) }
                 var section by rememberSaveable { mutableStateOf<String?>(null) } // раздел настроек
-                var accountOrder by rememberSaveable { mutableStateOf(false) }
                 var updateOutcome by remember { mutableStateOf<Outcome?>(null) } // диалог проверки/установки
                 var checking by remember { mutableStateOf(false) }
                 // «+» на виджете: id счёта — выбор статьи для нового расхода (только при запуске с виджета).
@@ -355,11 +353,11 @@ class MainActivity : ComponentActivity() {
                 val opId = editOp
                 val month = listMonth
                 // Экран «Обновления» несохранённого ввода не держит — с него «Обновить» ставит сразу.
-                val home = !restoring && quickAdd == null && transferFrom == null && categoriesKind == null && !archive && !widgetSettings &&
-                    currencyScreen == null &&
+                val home = !restoring && quickAdd == null && transferFrom == null && categoriesKind == null && !archive &&
+                    currencyScreen == null && section != "app" && // там — неприменённые изменения
                     accountId == null && editCategory == null && operation == null && opId == null && repeatOp == null && !charts && month == null
-                // Настройки и «Порядок счетов» тоже без несохранённого ввода — флаги settings/accountOrder
-                // сюда не входят: иначе «Обновить» на экране «Обновления» (открыт из настроек) не ставил бы сразу.
+                // Остальные настройки тоже без несохранённого ввода — флаг settings
+                // сюда не входит: иначе «Обновить» на экране «Обновления» (открыт из настроек) не ставил бы сразу.
                 SideEffect { onHome = home && !confirmImport && updateOutcome == null }
 
                 fun checkUpdates(manual: Boolean) = scope.launch {
@@ -375,7 +373,7 @@ class MainActivity : ComponentActivity() {
                 // Нижняя панель — на корне вкладки и на лентах с главной (за день, счёта, статьи — подсвечена «Главная»);
                 // формы и разделы настроек — без неё.
                 val overlay = restoring || quickAdd != null || transferFrom != null || categoriesKind != null || archive ||
-                    updatesScreen || accountOrder || widgetSettings || currencyScreen != null || accountId != null || editCategory != null ||
+                    updatesScreen || currencyScreen != null || accountId != null || editCategory != null ||
                     operation != null || repeatOp != null || opId != null
                 val allOps = listAccount == null && listCategory == null
                 val tab = when {
@@ -464,21 +462,18 @@ class MainActivity : ComponentActivity() {
                                 BackHandler { updatesScreen = false }
                                 UpdatesScreen(checking, onCheck = { checkUpdates(manual = true) }, onBack = { updatesScreen = false })
                             }
-                            accountOrder -> {
-                                BackHandler { accountOrder = false }
-                                AccountOrderScreen(dao, onBack = { accountOrder = false })
-                            }
                             currencyScreen == "settings" -> {
-                                BackHandler { currencyScreen = "main" }
-                                CurrencySettingsScreen(dao, onBack = { currencyScreen = "main" })
+                                AppSettingsScreen(
+                                    dao,
+                                    today = remember(resumes.value) { LocalDate.now().toEpochDay() },
+                                    onTheme = { theme = it },
+                                    onBack = { currencyScreen = "main" },
+                                    startTab = CURRENCY_TAB,
+                                )
                             }
                             currencyScreen != null -> {
                                 BackHandler { currencyScreen = null }
                                 CurrencyScreen(dao, onBack = { currencyScreen = null }, onSettings = { currencyScreen = "settings" })
-                            }
-                            widgetSettings -> {
-                                BackHandler { widgetSettings = false }
-                                WidgetSettingsScreen(dao, onBack = { widgetSettings = false })
                             }
                             accountId != null -> {
                                 BackHandler { editing = null }
@@ -602,22 +597,17 @@ class MainActivity : ComponentActivity() {
                                 BackHandler { if (section != null) section = null else settings = false }
                                 val back = { section = null }
                                 when (section) {
-                                    "appearance" -> AppearanceScreen(
-                                        theme,
-                                        onTheme = {
-                                            theme = it
-                                            AppTheme.save(this@MainActivity, it)
-                                        },
-                                        onWidget = { widgetSettings = true },
+                                    "app" -> AppSettingsScreen(
+                                        dao,
+                                        today = remember(resumes.value) { LocalDate.now().toEpochDay() },
+                                        onTheme = { theme = it },
                                         onBack = back,
                                     )
                                     "reminder" -> ReminderScreen(onBack = back)
-                                    "limits" -> LimitsScreen(dao, today = remember(resumes.value) { LocalDate.now().toEpochDay() }, onBack = back)
                                     "accounting" -> SettingsScreen(
                                         "Учёт",
                                         listOf(
                                             SettingsItem("Статьи") { categoriesKind = CategoryKind.EXPENSE },
-                                            SettingsItem("Порядок счетов") { accountOrder = true },
                                             SettingsItem("Архив счетов") { archive = true },
                                         ),
                                         onBack = back,
@@ -639,8 +629,17 @@ class MainActivity : ComponentActivity() {
                                                     prepare(replacedAt(previous)) { previous.inputStream() }
                                                 }
                                             },
-                                            SettingsItem("Автокопия", (autoTick + resumes.value).let { AutoBackup.status(this@MainActivity) }) {
+                                            SettingsItem("Автокопия", (autoTick + resumes.value).let {
+                                                listOfNotNull(AutoBackup.status(this@MainActivity), AutoBackup.path(this@MainActivity)?.let { p -> "Папка: $p" }).joinToString("\n")
+                                            }) {
                                                 autoDialog = true // и первый выбор папки — с предупреждением
+                                            },
+                                            SettingsItem(
+                                                "Папка приложения",
+                                                "$dataDir\nБаза: ${getDatabasePath(AppDatabase.NAME).relativeTo(dataDir)}. Другим приложениям папка закрыта; нажмите, чтобы скопировать путь",
+                                            ) {
+                                                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Cashbook", dataDir.path))
+                                                if (Build.VERSION.SDK_INT < 33) toast("Путь скопирован") // новее — система сообщает сама
                                             },
                                             if (CoinKeeperCsv.ENABLED) SettingsItem("Экспорт CSV (CoinKeeper)") {
                                                 SelfUpdate.ownActivity = true
@@ -652,9 +651,8 @@ class MainActivity : ComponentActivity() {
                                     else -> SettingsScreen(
                                         "Настройки",
                                         listOf(
-                                            SettingsItem("Внешний вид", "Тема: ${theme.title.lowercase()}, виджет") { section = "appearance" },
-                                            SettingsItem("Учёт", "Статьи, порядок и архив счетов") { section = "accounting" },
-                                            SettingsItem("Лимиты", "Сколько тратить в месяц по статьям") { section = "limits" },
+                                            SettingsItem("Настройка приложения", "Вид, счета, валюты, лимиты и виджет") { section = "app" },
+                                            SettingsItem("Учёт", "Статьи и архив счетов") { section = "accounting" },
                                             SettingsItem(
                                                 "Напоминание",
                                                 Reminder.time(this@MainActivity).takeIf { Reminder.enabled(this@MainActivity) && Reminder.permitted(this@MainActivity) }
