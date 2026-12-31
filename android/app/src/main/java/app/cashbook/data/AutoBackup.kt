@@ -2,6 +2,7 @@ package app.cashbook.data
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.DocumentsContract
 import java.time.Instant
@@ -54,6 +55,17 @@ object AutoBackup {
     fun status(context: Context): String {
         val p = prefs(context)
         return statusText(folder(context) != null, p.getLong(LAST, 0), p.getString(ERROR, null))
+    }
+
+    /** Почему не удалась последняя автокопия; null — удалась, выключена или ещё не было. */
+    fun error(context: Context): String? = if (folder(context) == null) null else prefs(context).getString(ERROR, null)
+
+    /** [onChange] — на главном потоке, когда состояние автокопии изменилось (фоновая копия закончилась). Возвращает отписку. */
+    fun observe(context: Context, onChange: () -> Unit): () -> Unit {
+        val p = prefs(context)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> onChange() }
+        p.registerOnSharedPreferenceChangeListener(listener)
+        return { p.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     /** Включить (или сменить папку); разрешение на [uri] уже взято вызывающим. */

@@ -158,6 +158,18 @@ class OperationLogicTest {
         assertEquals("", secondAfterSwitch(null, original, original)) // новая операция
     }
 
+    /** 100 $ → 4 150 ₴ развернули: 4 150 ₴ → 100 $, а не «100 ₴»; правка первой идёт по прежнему курсу. */
+    @Test fun reversedExchangeSwapsSums() {
+        val s = swapSums(m("100"), m("4150"))
+        assertEquals(SwappedSums("4150", "100", touched = false), s)
+        assertEquals(true, keepsSecond(s.second, s.touched, amount = m("4150"), saved = m("4150")))
+        assertEquals(false, keepsSecond(s.second, s.touched, amount = m("415"), saved = m("4150")))
+        val rate = rateOf(m("100"), m("4150"))
+        assertEquals(m("10"), convert(m("415"), rate.copy(perFrom = !rate.perFrom), 2))
+        assertEquals(SwappedSums("100", "4150", touched = false), swapSums(m("4150"), m("100"))) // и обратно
+        assertEquals(SwappedSums("", "100", touched = true), swapSums(m("100"), null)) // курса нет
+    }
+
     @Test fun pickTransferChangesSideOrSwaps() {
         assertEquals(12L to 11L, pickTransfer(10, 11, source = true, id = 12))
         assertEquals(10L to 12L, pickTransfer(10, 11, source = false, id = 12))

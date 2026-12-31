@@ -40,11 +40,54 @@ object Backup {
      * открывается [open] — выбранный файл не затирается, если база занята.
      */
     fun export(context: Context, db: AppDatabase, open: () -> OutputStream) {
-        db.query("PRAGMA wal_checkpoint(TRUNCATE)", null).use { c ->
-            check(c.moveToFirst() && c.getInt(0) == 0) { "База занята, повторите экспорт" }
-        }
+        checkpoint(db)
         open().use { out -> context.getDatabasePath(AppDatabase.NAME).inputStream().use { it.copyTo(out) } }
     }
+
+    /** Сбросить WAL в основной файл: дальше его можно копировать как целую базу. */
+    private fun checkpoint(db: AppDatabase) = db.query("PRAGMA wal_checkpoint(TRUNCATE)", null).use { c ->
+        check(c.moveToFirst() && c.getInt(0) == 0) { "База занята, повторите ещё раз" }
+    }
+
+    private fun staged(context: Context) = File(context.getDatabasePath(AppDatabase.NAME).path + ".import")
+    private fun older(context: Context) = File(context.filesDir, "$BEFORE_IMPORT.old")
+
+    /** Копия [from] в [to] одним шагом: сначала целиком на диск рядом, потом `move`. */
+    private fun copyAtomic(from: File, to: File) {
+        val tmp = File(to.path + ".tmp")
+        try {
+            from.inputStream().use { input ->
+                tmp.outputStream().use { out ->
+                    input.copyTo(out)
+                    out.fd.sync()
+                }
+            }
+            move(tmp, to)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    private fun move(from: File, to: File) {
+        Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
+
+    /**
+     * Довести до порядка оборванную замену (исключение, убитый процесс): новая база не встала на место —
+     * [previous] снова прежний, иначе возврат потерял бы данные, которые возвращали. Без обрыва ничего не делает.
+     */
+    @Synchronized
+    fun recover(context: Context) {
+        val old = older(context)
+        if (old.exists()) {
+            if (staged(context).exists()) move(old, File(context.filesDir, BEFORE_IMPORT)) else old.delete()
+        }
+        staged(context).delete()
+        for (name in listOf(BEFORE_IMPORT, older(context).name)) File(context.filesDir, "$name.tmp").delete() // недописанные copyAtomic
+    }
+
+    /** Данные, которые были до последней замены ([restore]); null — замен не было. Время файла — время замены. */
+    fun previous(context: Context): File? = File(context.filesDir, BEFORE_IMPORT).takeIf { it.isFile }
 
     /** Убрать файл импорта и служебные файлы SQLite, созданные проверкой [check]. */
     fun discard(file: File) {
@@ -93,12 +136,16 @@ object Backup {
      * (например, восстановление уже прошло).
      */
     @Synchronized
-    fun restore(context: Context, file: File): Boolean {
+    fun restore(context: Context, file: File): Boolean = restore(context, file, ::move)
+
+    /** [replace] — последний шаг, подмена файла базы; отдельно — чтобы тест проверил его сбой. */
+    @Synchronized
+    internal fun restore(context: Context, file: File, replace: (File, File) -> Unit): Boolean {
         if (!file.exists()) return false
+        recover(context)
         val dbFile = context.getDatabasePath(AppDatabase.NAME)
-        val staged = File(dbFile.path + ".import")
+        val staged = staged(context)
         val safety = File(context.filesDir, BEFORE_IMPORT)
-        val safetyTmp = File(safety.path + ".tmp")
         try {
             file.inputStream().use { input ->
                 staged.outputStream().use { out ->
@@ -106,19 +153,23 @@ object Backup {
                     out.fd.sync() // на диске до замены
                 }
             }
-            AppDatabase.reset() // закрытие сбрасывает WAL в основной файл
+            checkpoint(AppDatabase.get(context)) // иначе последние операции могли бы не попасть в страховку
+            AppDatabase.reset()
             if (dbFile.exists()) {
-                // Прежняя страховочная копия заменяется только целой новой.
-                dbFile.copyTo(safetyTmp, overwrite = true)
-                Files.move(safetyTmp.toPath(), safety.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                // Прежняя страховка — до самого конца: при возврате восстанавливают именно её.
+                if (safety.exists()) {
+                    val replaced = safety.lastModified()
+                    copyAtomic(safety, older(context))
+                    older(context).setLastModified(replaced)
+                }
+                copyAtomic(dbFile, safety)
             }
             // Пусто после закрытия; удаляем, чтобы чужой WAL не лёг поверх новой базы.
             File(dbFile.path + "-wal").delete()
             File(dbFile.path + "-shm").delete()
-            Files.move(staged.toPath(), dbFile.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            replace(staged, dbFile)
         } finally {
-            staged.delete() // после move его уже нет; при сбое — убрать недописанный
-            safetyTmp.delete()
+            recover(context) // замена прошла — убрать лишнее; сбой — вернуть прежнюю страховку
         }
         discard(file)
         return true

@@ -129,6 +129,8 @@ fun OperationScreen(
     // Правка: сумма списания (для дохода — поступления); вторая — зачисление при переводе
     // или сумма в базовой валюте у расхода/дохода. Вторая введена руками — она главнее курса.
     var expr by rememberSaveable { mutableStateOf(seed?.let { toExpr(it.expenseAmount ?: it.incomeAmount!!) } ?: "") }
+    // Первая сумма, к которой относится вторая: записанная, а после разворота обмена — развёрнутая.
+    var keptFor by rememberSaveable { mutableStateOf(expr) }
     var expr2 by rememberSaveable {
         mutableStateOf(
             seed?.let(::secondOf)?.let(::toExpr) ?: "",
@@ -217,7 +219,7 @@ fun OperationScreen(
 
     val amount = Calc.eval(expr, amountAcc.precision)
     // Записанная сумма — с тем же округлением, что и введённая: иначе лишний знак выглядел бы правкой.
-    val savedAmount = seed?.let { Calc.eval(toExpr(it.expenseAmount ?: it.incomeAmount!!), amountAcc.precision) }
+    val savedAmount = Calc.eval(keptFor, amountAcc.precision)
     val manual = keepsSecond(expr2, touched2, amount, savedAmount)
     val shown2 = if (manual) expr2 else "" // прежняя вторая сумма при исправленной первой не показывается
     val typedRate = Calc.eval(rateExpr, 4)?.let { Rate(ratePerFrom, it) }
@@ -342,8 +344,23 @@ fun OperationScreen(
                         // Другая валюта — курс и вторую сумму заново (эффект курса перезапустится
                         // по смене валюты); та же — оставить, иначе курс пропал бы без перезагрузки.
                         // Вернулись к валютам операции — её вторая сумма снова на месте.
-                        if (newCodes != fromAcc?.currencyCode to toAcc?.currencyCode) {
+                        val oldCodes = fromAcc?.currencyCode to toAcc?.currencyCode
+                        if (type == OperationType.TRANSFER && newCodes != oldCodes && newCodes == oldCodes.second to oldCodes.first) {
+                            // Обмен развернули: суммы и курс — те же, стороны поменялись.
+                            val swapped = swapSums(amount, received)
+                            expr = swapped.first
+                            keptFor = swapped.first
+                            expr2 = swapped.second
+                            touched2 = swapped.touched
+                            // Введённый курс, если он даёт те же суммы: посчитанный из округлённых сумм чуть отличается.
+                            val rate = typedRate?.takeIf { r -> amount != null && convert(amount, r, secondPrecision) == received } ?: shownRate
+                            ratePerFrom = !(rate?.perFrom ?: ratePerFrom)
+                            rateExpr = rate?.let { toExpr(it.value) }.orEmpty()
+                            rateFresh = true
+                            field = FIELD_AMOUNT
+                        } else if (newCodes != oldCodes) {
                             expr2 = secondAfterSwitch(seed, code(initialFrom) to code(initialTo), newCodes)
+                            keptFor = seed?.let { toExpr(it.expenseAmount ?: it.incomeAmount!!) }.orEmpty()
                             touched2 = false
                             rateExpr = ""
                             rateFresh = true

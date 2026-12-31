@@ -117,6 +117,16 @@ fun secondOf(op: Operation): Long? = if (op.type == OperationType.TRANSFER) op.i
 fun secondAfterSwitch(seed: Operation?, original: Pair<String?, String?>, now: Pair<String?, String?>): String =
     if (now == original) seed?.let(::secondOf)?.let(::toExpr).orEmpty() else ""
 
+/** Суммы обмена в строках ввода; [touched] — вторая держится, даже когда первую меняют. */
+data class SwappedSums(val first: String, val second: String, val touched: Boolean)
+
+/**
+ * Обмен развернули (100 $ → 4 150 ₴ стал ₴ → $): суммы меняются местами вместе с валютами. Вторая ещё не
+ * известна (нет курса) — введённая сумма остаётся в своей валюте, а первую надо ввести.
+ */
+fun swapSums(amount: Long?, received: Long?) =
+    SwappedSums(received?.let(::toExpr).orEmpty(), amount?.let(::toExpr).orEmpty(), touched = received == null)
+
 /**
  * Перевод [seed] в одной валюте с разными суммами (комиссия, из AbilityCash): в окне видны обе, иначе
  * правка их уравняла бы. [codes] — валюты прежних и выбранных счетов: сменилась — это уже не он.
