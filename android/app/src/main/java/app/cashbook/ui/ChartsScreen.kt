@@ -138,6 +138,8 @@ fun ChartsScreen(dao: CashDao, onOpen: (Long) -> Unit) {
         dao.dayTotals(barsRange.first, barsRange.second).collect { value = barsRange to it }
     }
 
+    val limits by remember { dao.limits() }.collectAsState(initial = emptyList())
+
     BackHandler(enabled = parent != null) { parent = null }
 
     val cur = code ?: currencies.firstOrNull { it.code == "UAH" }?.code ?: currencies.firstOrNull()?.code
@@ -146,6 +148,12 @@ fun ChartsScreen(dao: CashDao, onOpen: (Long) -> Unit) {
     val kind = if (expense) CategoryKind.EXPENSE else CategoryKind.INCOME
     val monthSums = sums?.takeIf { it.first == range }?.second
     val all = if (monthSums == null || cur == null) emptyList() else slices(categories, monthSums, kind, cur, parent)
+    // Лимит хранится только нынешний — показывается у верхних статей в текущем месяце.
+    val uses = if (monthSums != null && period == Period.MONTH && month == YearMonth.now() && expense) {
+        limitUses(categories, monthSums, limits, currencies).filterValues { it.code == cur }
+    } else {
+        emptyMap()
+    }
     val pie = fold(all)
     val total = all.sumOf { it.amount }
     // Сколько строк легенды имеют свой цвет: при свёртке в «Другое» остальные — серые.
@@ -236,6 +244,8 @@ fun ChartsScreen(dao: CashDao, onOpen: (Long) -> Unit) {
                             modifier = Modifier.padding(16.dp).size(220.dp).align(Alignment.CenterHorizontally),
                         )
                     }
+                    // Внутри статьи — её лимит (у подстатей своих нет). У легенды, а не под заголовком: тот уезжает при прокрутке.
+                    uses[parent]?.let { LimitStatus(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) }
                     // Легенда-список: все статьи с суммой и долей; тап — операции статьи, › — её подстатьи.
                     for ((i, s) in all.withIndex()) {
                         Row(
@@ -250,6 +260,12 @@ fun ChartsScreen(dao: CashDao, onOpen: (Long) -> Unit) {
                                     operationsCount(s.count),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                if (parent == null) uses[s.id]?.let {
+                                    Text(
+                                        limitLine(it), style = MaterialTheme.typography.bodySmall,
+                                        color = if (it.level == LimitLevel.FULL) limitColor(it.level) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                             // Название, сумма и доля — одним размером (bodyLarge), доля — приглушённым цветом.
                             Text(money(s.amount))
@@ -282,6 +298,7 @@ fun ChartsScreen(dao: CashDao, onOpen: (Long) -> Unit) {
                     dao, range.first, range.second, kind, cur, id, parent,
                     title = parentName?.let { "$it › $name" } ?: name,
                     caption = (if (expense) "Расходы" else "Доходы") + " за " + periodTitle,
+                    limit = if (parent == null) uses[id] else null,
                     onOpen = onOpen, onDismiss = { opened = null },
                 )
             }

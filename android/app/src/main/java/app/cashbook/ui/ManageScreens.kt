@@ -163,6 +163,9 @@ fun CategoryEditScreen(dao: CashDao, categoryId: Long, onDone: () -> Unit, onDel
     var name by rememberSaveable { mutableStateOf("") }
     var comment by rememberSaveable { mutableStateOf("") }
     var icon by rememberSaveable { mutableStateOf<String?>(null) }
+    var limitText by rememberSaveable { mutableStateOf("") }
+    var limitCurrency by rememberSaveable { mutableStateOf(0L) }
+    val currencies by remember { dao.currencies() }.collectAsState(initial = emptyList())
     var saving by remember { mutableStateOf(false) }
     var pickingIcon by rememberSaveable { mutableStateOf(false) }
     var addingSub by remember { mutableStateOf(false) }
@@ -173,6 +176,11 @@ fun CategoryEditScreen(dao: CashDao, categoryId: Long, onDone: () -> Unit, onDel
 
     LaunchedEffect(c != null) {
         if (c != null && !loaded) {
+            val known = dao.currencies().first()
+            val limit = dao.limits().first().firstOrNull { it.categoryId == c.id }
+            val currency = known.firstOrNull { it.id == limit?.currencyId } ?: known.main()!!
+            limitCurrency = currency.id
+            limitText = limit?.let { limitInput(it.amount, currency.precision) }.orEmpty()
             name = c.name
             comment = c.comment
             icon = c.icon
@@ -199,8 +207,17 @@ fun CategoryEditScreen(dao: CashDao, categoryId: Long, onDone: () -> Unit, onDel
         }
     }
 
-    fun save(c: Category) =
-        write({ dao.updateCategory(c.copy(name = name.trim(), comment = comment.trim(), icon = icon)) }, onDone)
+    // Лимит — только у верхней статьи расхода.
+    val limited = c != null && c.parentId == null && c.kind == CategoryKind.EXPENSE
+    val valid = name.isNotBlank() &&
+        (!limited || limitError(limitText, currencies.firstOrNull { it.id == limitCurrency }?.precision ?: 2) == null)
+
+    fun save(c: Category) = write({
+        dao.saveCategory(
+            c.copy(name = name.trim(), comment = comment.trim(), icon = icon),
+            if (limited) limitOf(c.id, limitCurrency, limitText) else null,
+        )
+    }, onDone)
 
     Scaffold(
         topBar = {
@@ -210,7 +227,7 @@ fun CategoryEditScreen(dao: CashDao, categoryId: Long, onDone: () -> Unit, onDel
                 // ✓ в шапке: сохранить, не листая до кнопки внизу.
                 actions = {
                     if (c != null && loaded) {
-                        IconButton(onClick = { save(c) }, enabled = !saving && name.isNotBlank()) { Icon(Icons.Filled.Check, "Сохранить") }
+                        IconButton(onClick = { save(c) }, enabled = !saving && valid) { Icon(Icons.Filled.Check, "Сохранить") }
                     }
                 },
             )
@@ -248,6 +265,7 @@ fun CategoryEditScreen(dao: CashDao, categoryId: Long, onDone: () -> Unit, onDel
                 label = { Text("Комментарий") },
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (limited) LimitFields(limitText, { limitText = it }, limitCurrency, { limitCurrency = it }, currencies)
             if (c.parentId == null) {
                 val color = if (c.kind == CategoryKind.EXPENSE) ExpenseColor else IncomeColor
                 // Только выбранная иконка (без неё — инициалы, как на главном); выбор — в [IconDialog].
@@ -283,7 +301,7 @@ fun CategoryEditScreen(dao: CashDao, categoryId: Long, onDone: () -> Unit, onDel
             }
             Button(
                 onClick = { save(c) },
-                enabled = !saving && name.isNotBlank(),
+                enabled = !saving && valid,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Сохранить") }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

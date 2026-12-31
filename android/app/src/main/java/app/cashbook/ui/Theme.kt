@@ -129,7 +129,7 @@ fun CashbookTheme(dark: Boolean, content: @Composable () -> Unit) =
 
 /** Тёмная ли тема сейчас — по фону схемы, а не по системе: тема могла быть выбрана вручную. */
 @Composable
-private fun darkScheme() = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+internal fun darkScheme() = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
 /** Столбики доходов: на тёмном фоне индиго светлее (#3F51B5 там даёт контраст ~2,6:1, нужно 3:1). */
 @Composable

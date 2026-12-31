@@ -165,6 +165,11 @@ fun rollUp(categories: List<Category>, sums: List<ReportSum>): Map<Long, Map<Str
     return out
 }
 
+/** Все доходы из [sums] по валютам, без пересчёта, вместе с доходами без статьи; валюты — в порядке [order]. */
+fun incomeTotals(sums: List<ReportSum>, order: List<String>): Map<String, Long> =
+    sums.filter { !it.expense }.sortedBy { order.indexOf(it.currencyCode) }
+        .groupingBy { it.currencyCode }.fold(0L) { total, s -> total + s.amount }
+
 /** Верхний предок статьи [id] (сама, если верхняя или неизвестна). */
 fun topCategory(byId: Map<Long, Category>, id: Long): Long {
     var c = byId[id] ?: return id

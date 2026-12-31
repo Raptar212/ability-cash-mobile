@@ -74,6 +74,17 @@ data class Category(
     val icon: String? = null,
 )
 
+/** Лимит расхода на календарный месяц у верхней статьи: одна сумма ([amount] > 0) в одной валюте. Нет строки — нет лимита. */
+@Entity(
+    tableName = "limits",
+    foreignKeys = [
+        ForeignKey(entity = Category::class, parentColumns = ["id"], childColumns = ["categoryId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = Currency::class, parentColumns = ["id"], childColumns = ["currencyId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("currencyId")],
+)
+data class CategoryLimit(@PrimaryKey val categoryId: Long, val currencyId: Long, val amount: Long)
+
 /**
  * Операция в форме `Transactions` из `.cash`: сторона расхода (списание со счёта) и сторона
  * дохода (поступление на счёт). Суммы положительные. Только расход — расход, только доход —

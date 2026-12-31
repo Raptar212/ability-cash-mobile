@@ -37,6 +37,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -53,6 +55,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -96,6 +100,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Constraints
@@ -146,6 +151,15 @@ object Kopecks {
     }
 }
 
+/** Свёрнута ли панель «Доходы» на главном — помнится между запусками (SharedPreferences `app`). */
+private object IncomePanel {
+    private fun prefs(context: Context) = context.getSharedPreferences("app", Context.MODE_PRIVATE)
+
+    fun collapsed(context: Context) = prefs(context).getBoolean("income_collapsed", false)
+
+    fun save(context: Context, on: Boolean) = prefs(context).edit().putBoolean("income_collapsed", on).apply()
+}
+
 /**
  * Формат для экрана: минус — «−» (U+2212, шириной с «+»), вне диапазона `Money.format` — «—».
  * При [Kopecks.hidden] — без дробной части; [exact] — всё равно с копейками (итог калькулятора при вводе).
@@ -166,6 +180,7 @@ private data class Cell(
     val node: Node, val label: String, val amount: String, val color: Color,
     val negative: Boolean = false, val initials: String = "",
     val icon: ImageVector? = null, // иконка статьи; null — инициалы
+    val limit: LimitUse? = null, // ободок лимита; null — без него
 )
 
 /** Инициалы ряда — уникальные в ряду ([circleInitials]). */
@@ -205,9 +220,11 @@ fun HomeScreen(
     val sums by remember(month) { dao.reportSums(month.first, month.second) }.collectAsState(initial = emptyList())
     val dayTotals by remember(today) { dao.dayTotals(today, today) }.collectAsState(initial = emptyList())
     val currencies by remember { dao.currencies() }.collectAsState(initial = emptyList())
+    val limits by remember { dao.limits() }.collectAsState(initial = emptyList())
     // Эксперимент «счета карточками» — читается при входе на главный (переключают в настройках).
     val context = LocalContext.current
     val cards = remember { AccountCards.enabled(context) }
+    var incomeCollapsed by remember { mutableStateOf(IncomePanel.collapsed(context)) }
     val accountColors by remember { if (cards) dao.allAccounts() else flowOf(emptyList()) }.collectAsState(initial = emptyList())
     val colorById = accountColors.associate { it.id to Color(accountArgb(it.id, it.color)) }
 
@@ -218,9 +235,15 @@ fun HomeScreen(
     val incomeCells = tops.filter { it.kind == CategoryKind.INCOME }.map {
         Cell(Node(NodeKind.INCOME, it.id), it.name, multi(rolled[it.id], precisions, compact = true, sep = "\n"), IncomeColor, icon = categoryIcon(it.icon))
     }.withInitials()
+    // Свёрнутая панель: доходы за месяц; переносится только между валютами, число не рвётся по разрядам.
+    val incomeTotal = multi(incomeTotals(sums, order), precisions, compact = true, sep = "\n")
+        .replace(' ', '\u00A0').replace("\n", " · ")
     val expenseTops = tops.filter { it.kind == CategoryKind.EXPENSE }
+    val limitUses = remember(categories, sums, limits, currencies) { limitUses(categories, sums, limits, currencies) }
     val expenseCells = expenseTops.map {
-        Cell(Node(NodeKind.EXPENSE, it.id), it.name, multi(rolled[it.id], precisions, compact = true, sep = "\n"), ExpenseColor, icon = categoryIcon(it.icon))
+        val use = limitUses[it.id]
+        val amount = if (use != null && LimitView.digits) limitAmounts(rolled[it.id], use, precisions) else multi(rolled[it.id], precisions, compact = true, sep = "\n")
+        Cell(Node(NodeKind.EXPENSE, it.id), it.name, amount, ExpenseColor, icon = categoryIcon(it.icon), limit = use.takeIf { LimitView.ring })
     }.withInitials()
     val accountCells = balances.inUserOrder().map {
         // На кружке счёта — знак его валюты (₴, $, €; прочие — код): различает счета по валюте, имя — подпись.
@@ -309,7 +332,10 @@ fun HomeScreen(
     LaunchedEffect(pulse) {
         if (pulse.isEmpty()) return@LaunchedEffect
         // После возврата ряды ещё грузятся — ждём кружки (статью могли удалить — не дольше секунды).
-        withTimeoutOrNull(1000) { snapshotFlow { pulse.all { it in bounds } }.first { it } }
+        // Кружков свёрнутой панели не будет — их не ждём.
+        withTimeoutOrNull(1000) {
+            snapshotFlow { pulse.all { it in bounds || incomeCollapsed && it.kind == NodeKind.INCOME } }.first { it }
+        }
         // Ушли с экрана посреди пульса — всё равно сбросить, иначе он сыграет при следующем возврате.
         try {
             pulseAnim.snapTo(0f)
@@ -465,7 +491,17 @@ fun HomeScreen(
             val pulsePhase = { pulseAnim.value }
             Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                 backupError?.let { BackupWarning(it, onBackupError) }
-                Grid("Доходы", incomeCells, target, pulse, pulsePhase, onAdd = { newCategory = CategoryKind.INCOME }) { cellModifier(it) }
+                Grid(
+                    "Доходы", incomeCells, target, pulse, pulsePhase, onAdd = { newCategory = CategoryKind.INCOME },
+                    collapsed = incomeCollapsed, summary = incomeTotal,
+                    onToggle = {
+                        // Не посреди перетаскивания: кружок исчез бы вместе с жестом, и бросок завис бы.
+                        if (clickAllowed()) {
+                            incomeCollapsed = !incomeCollapsed
+                            IncomePanel.save(context, incomeCollapsed)
+                        }
+                    },
+                ) { cellModifier(it) }
                 if (cards) {
                     Cards(
                         "Счета", accountCells, target, pulse, pulsePhase, onAdd = onNewAccount,
@@ -573,7 +609,10 @@ private fun HeaderValue(
 }
 
 @Composable
-/** Ряд кружков с заголовком; [onAdd] — кнопка «+» справа в заголовке (новая статья). */
+/**
+ * Ряд кружков с заголовком; [onAdd] — кнопка «+» справа в заголовке (новая статья).
+ * [onToggle] — панель сворачивается нажатием на заголовок; у свёрнутой ([collapsed]) вместо кружков [summary].
+ */
 private fun Grid(
     title: String,
     cells: List<Cell>,
@@ -582,9 +621,13 @@ private fun Grid(
     pulsePhase: () -> Float,
     onAdd: (() -> Unit)? = null,
     addLabel: String = "Новая статья: $title",
+    collapsed: Boolean = false,
+    summary: String = "",
+    onToggle: (() -> Unit)? = null,
     cellModifier: @Composable (Cell) -> Modifier,
-) = Section {
-    SectionHeader(title, onAdd, addLabel)
+) = Section(bottom = if (collapsed) 0.dp else 8.dp) { // свёрнутая — одна строка, по центру плашки
+    SectionHeader(title, onAdd, addLabel, collapsed, summary, onToggle)
+    if (collapsed) return@Section
     // Подписи ряда в две строки, если хоть одно название из нескольких слов не влезает в одну (длинное
     // название, крупный шрифт). Одно слово переносится только по слогам, а на это система не всегда
     // способна, — такое слово остаётся в одну строку с «…», а не рвётся посередине.
@@ -623,7 +666,7 @@ private fun Grid(
                         // Строка на валюту — отдельным текстом: длинное число обрезается «…», а не рвётся по разрядам.
                         for (line in c.amount.lines()) Text(
                             line,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = if (line.startsWith(LIMIT_PREFIX)) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                             // Фаза читается в композиции: ряд перерисуется ~600 мс раз за пульс — приемлемо.
                             color = if (pulsing) lerp(amountColor, MaterialTheme.colorScheme.primary, bump(pulsePhase())) else amountColor,
                             maxLines = 1,
@@ -643,18 +686,41 @@ private fun Grid(
  * (увеличенный) кружок у края не обрезается.
  */
 @Composable
-fun Section(content: @Composable ColumnScope.() -> Unit) = Column(
+fun Section(bottom: Dp = 8.dp, content: @Composable ColumnScope.() -> Unit) = Column(
     Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
         .background(plaqueColor(), RoundedCornerShape(20.dp))
-        .padding(bottom = 8.dp),
+        .padding(bottom = bottom),
     content = content,
 )
 
-/** Заголовок секции; [onAdd] — «+» справа. */
+/** Заголовок секции; [onAdd] — «+» справа; [onToggle] — вся строка, кроме «+», сворачивает секцию. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SectionHeader(title: String, onAdd: (() -> Unit)?, addLabel: String) {
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = if (onAdd == null) 12.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+private fun SectionHeader(
+    title: String,
+    onAdd: (() -> Unit)?,
+    addLabel: String,
+    collapsed: Boolean = false,
+    summary: String = "",
+    onToggle: (() -> Unit)? = null,
+) {
+    val toggle = if (onToggle == null) Modifier else Modifier
+        .clip(RoundedCornerShape(20.dp))
+        .clickable(onClickLabel = if (collapsed) "развернуть" else "свернуть", role = Role.Button, onClick = onToggle)
+    Row(
+        Modifier.fillMaxWidth().then(toggle).padding(start = 16.dp, top = if (onAdd == null) 12.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Сумма не влезла рядом с названием — целиком уходит на строку ниже.
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                if (onToggle != null) {
+                    Icon(if (collapsed) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp, null, Modifier.padding(start = 4.dp, end = 8.dp))
+                }
+            }
+            if (collapsed) Text(summary, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.titleSmall)
+        }
         if (onAdd != null) {
             IconButton(onClick = onAdd) { Icon(Icons.Filled.Add, addLabel) }
         }
@@ -737,7 +803,8 @@ private fun Circle(cell: Cell, modifier: Modifier = Modifier, highlighted: Boole
                 scaleY = s
             }
             .size(BubbleSize)
-            .then(if (highlighted) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+            // Подсветка цели важнее: ободок лимита на это время скрыт.
+            .then(if (highlighted) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else cell.limit?.let { Modifier.limitRing(it) } ?: Modifier)
             .clip(CircleShape)
             .background(softGradient(cell.color)),
         contentAlignment = Alignment.Center,
