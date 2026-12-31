@@ -64,6 +64,8 @@ import app.cashbook.ui.EditOperationScreen
 import app.cashbook.ui.DayStatsSheet
 import app.cashbook.ui.HomeScreen
 import app.cashbook.ui.Kopecks
+import app.cashbook.ui.LimitView
+import app.cashbook.ui.LimitsScreen
 import app.cashbook.ui.NO_ACCOUNTS
 import app.cashbook.ui.OperationScreen
 import app.cashbook.ui.RepeatOperationScreen
@@ -157,6 +159,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
         Kopecks.load(this)
+        LimitView.load(this)
         Reminder.schedule(this) // будильник мог пропасть (принудительная остановка) — ставим заново
         setContent {
             // Тема из настроек; значки статус-бара — по ней, а не по системе.
@@ -609,6 +612,7 @@ class MainActivity : ComponentActivity() {
                                         onBack = back,
                                     )
                                     "reminder" -> ReminderScreen(onBack = back)
+                                    "limits" -> LimitsScreen(dao, today = remember(resumes.value) { LocalDate.now().toEpochDay() }, onBack = back)
                                     "accounting" -> SettingsScreen(
                                         "Учёт",
                                         listOf(
@@ -650,6 +654,7 @@ class MainActivity : ComponentActivity() {
                                         listOf(
                                             SettingsItem("Внешний вид", "Тема: ${theme.title.lowercase()}, виджет") { section = "appearance" },
                                             SettingsItem("Учёт", "Статьи, порядок и архив счетов") { section = "accounting" },
+                                            SettingsItem("Лимиты", "Сколько тратить в месяц по статьям") { section = "limits" },
                                             SettingsItem(
                                                 "Напоминание",
                                                 Reminder.time(this@MainActivity).takeIf { Reminder.enabled(this@MainActivity) && Reminder.permitted(this@MainActivity) }

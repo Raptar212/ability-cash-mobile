@@ -78,4 +78,15 @@ class CurrencyDbTest {
         importLegacyCurrencyPrefs(raw, prefs) // ключей нет — второй перенос ничего не возвращает
         assertEquals(listOf(PairRate("EUR", "UAH", 450000)), dao.rates().first())
     }
+
+    /** Статья сохраняется вместе с лимитом: у статьи он один — новый заменяет прежний, null убирает. */
+    @Test fun saveCategoryReplacesAndRemovesLimit() = runBlocking {
+        val food = Category(id = dao.insertCategory(Category(name = "Еда", kind = CategoryKind.EXPENSE)), name = "Еда", kind = CategoryKind.EXPENSE)
+        dao.saveCategory(food, CategoryLimit(food.id, id("UAH"), 50_000_000))
+        dao.saveCategory(food.copy(name = "Продукты"), CategoryLimit(food.id, id("USD"), 1_000_000))
+        assertEquals(listOf(CategoryLimit(food.id, id("USD"), 1_000_000)), dao.limits().first())
+        assertEquals("Продукты", dao.allCategories().first().single().name)
+        dao.saveCategory(food, null)
+        assertTrue(dao.limits().first().isEmpty())
+    }
 }

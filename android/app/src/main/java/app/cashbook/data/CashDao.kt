@@ -7,6 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 /** Базовая валюта — первая по id (UAH засевается первой). */
@@ -74,6 +75,17 @@ interface CashDao {
 
     @Insert suspend fun insertCategory(category: Category): Long
     @Update suspend fun updateCategory(category: Category)
+
+    @Query("SELECT * FROM limits") fun limits(): Flow<List<CategoryLimit>>
+    @Upsert suspend fun saveLimit(limit: CategoryLimit)
+    @Query("DELETE FROM limits WHERE categoryId = :categoryId") suspend fun deleteLimit(categoryId: Long)
+
+    /** Статья вместе с лимитом одной транзакцией; [limit] null — без лимита. */
+    @Transaction
+    suspend fun saveCategory(category: Category, limit: CategoryLimit?) {
+        updateCategory(category)
+        if (limit == null) deleteLimit(category.id) else saveLimit(limit)
+    }
 
     /** Все уровни дерева одного вида, в порядке `.cash` (по id). */
     @Query("SELECT * FROM categories WHERE deleted = 0 AND kind = :kind ORDER BY id")

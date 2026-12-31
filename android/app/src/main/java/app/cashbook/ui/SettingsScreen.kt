@@ -101,7 +101,7 @@ fun SettingsScreen(title: String, items: List<SettingsItem>, onBack: (() -> Unit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScaffold(title: String, onBack: (() -> Unit)?, content: @Composable () -> Unit) {
+internal fun SettingsScaffold(title: String, onBack: (() -> Unit)?, content: @Composable () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(

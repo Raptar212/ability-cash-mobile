@@ -15,14 +15,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 @Database(
-    entities = [Currency::class, Account::class, Category::class, Operation::class, CurrencyRate::class],
-    version = 5,
+    entities = [Currency::class, Account::class, Category::class, Operation::class, CurrencyRate::class, CategoryLimit::class],
+    version = 6,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), // + operations.baseAmount
         AutoMigration(from = 2, to = 3), // + accounts.color
         AutoMigration(from = 3, to = 4), // + categories.icon
         AutoMigration(from = 4, to = 5), // + currencies.main, currencies.position, rates
+        AutoMigration(from = 5, to = 6), // + limits
     ],
 )
 abstract class AppDatabase : RoomDatabase() {

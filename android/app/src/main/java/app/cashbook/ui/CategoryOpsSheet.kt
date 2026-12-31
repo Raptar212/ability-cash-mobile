@@ -29,7 +29,7 @@ private val DAY = DateTimeFormatter.ofPattern("d MMMM yyyy, EEEE", RU)
 /**
  * Окно операций строки аналитики — тап по статье или подстатье в легенде. Отбор — как у строки
  * ([sliceOperations]): период [from]..[to], вид [kind], валюта [code], статья [sliceId] под [parent].
- * Вверху [title], [caption] (период), число операций и итог; ниже операции по дням. Тап по операции — её правка.
+ * Вверху [title], [caption] (период), число операций и итог, [limit] — лимит статьи (null — не показывать); ниже операции по дням. Тап по операции — её правка.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,6 +43,7 @@ fun CategoryOpsSheet(
     parent: Long?,
     title: String,
     caption: String,
+    limit: LimitUse?,
     onOpen: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -67,6 +68,7 @@ fun CategoryOpsSheet(
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
         )
+        limit?.let { LimitStatus(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) }
         // Шторка не отступает от кнопочной навигации — иначе нижняя строка уходит под кнопки.
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             for (day in byDay(picked, currencyOf)) {

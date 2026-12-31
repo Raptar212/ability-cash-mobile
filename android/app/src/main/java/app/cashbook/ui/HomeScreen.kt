@@ -166,6 +166,7 @@ private data class Cell(
     val node: Node, val label: String, val amount: String, val color: Color,
     val negative: Boolean = false, val initials: String = "",
     val icon: ImageVector? = null, // иконка статьи; null — инициалы
+    val limit: LimitUse? = null, // ободок лимита; null — без него
 )
 
 /** Инициалы ряда — уникальные в ряду ([circleInitials]). */
@@ -205,6 +206,7 @@ fun HomeScreen(
     val sums by remember(month) { dao.reportSums(month.first, month.second) }.collectAsState(initial = emptyList())
     val dayTotals by remember(today) { dao.dayTotals(today, today) }.collectAsState(initial = emptyList())
     val currencies by remember { dao.currencies() }.collectAsState(initial = emptyList())
+    val limits by remember { dao.limits() }.collectAsState(initial = emptyList())
     // Эксперимент «счета карточками» — читается при входе на главный (переключают в настройках).
     val context = LocalContext.current
     val cards = remember { AccountCards.enabled(context) }
@@ -219,8 +221,11 @@ fun HomeScreen(
         Cell(Node(NodeKind.INCOME, it.id), it.name, multi(rolled[it.id], precisions, compact = true, sep = "\n"), IncomeColor, icon = categoryIcon(it.icon))
     }.withInitials()
     val expenseTops = tops.filter { it.kind == CategoryKind.EXPENSE }
+    val limitUses = remember(categories, sums, limits, currencies) { limitUses(categories, sums, limits, currencies) }
     val expenseCells = expenseTops.map {
-        Cell(Node(NodeKind.EXPENSE, it.id), it.name, multi(rolled[it.id], precisions, compact = true, sep = "\n"), ExpenseColor, icon = categoryIcon(it.icon))
+        val use = limitUses[it.id]
+        val amount = if (use != null && LimitView.digits) limitAmounts(rolled[it.id], use, precisions) else multi(rolled[it.id], precisions, compact = true, sep = "\n")
+        Cell(Node(NodeKind.EXPENSE, it.id), it.name, amount, ExpenseColor, icon = categoryIcon(it.icon), limit = use.takeIf { LimitView.ring })
     }.withInitials()
     val accountCells = balances.inUserOrder().map {
         // На кружке счёта — знак его валюты (₴, $, €; прочие — код): различает счета по валюте, имя — подпись.
@@ -623,7 +628,7 @@ private fun Grid(
                         // Строка на валюту — отдельным текстом: длинное число обрезается «…», а не рвётся по разрядам.
                         for (line in c.amount.lines()) Text(
                             line,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = if (line.startsWith(LIMIT_PREFIX)) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                             // Фаза читается в композиции: ряд перерисуется ~600 мс раз за пульс — приемлемо.
                             color = if (pulsing) lerp(amountColor, MaterialTheme.colorScheme.primary, bump(pulsePhase())) else amountColor,
                             maxLines = 1,
@@ -737,7 +742,8 @@ private fun Circle(cell: Cell, modifier: Modifier = Modifier, highlighted: Boole
                 scaleY = s
             }
             .size(BubbleSize)
-            .then(if (highlighted) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+            // Подсветка цели важнее: ободок лимита на это время скрыт.
+            .then(if (highlighted) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else cell.limit?.let { Modifier.limitRing(it) } ?: Modifier)
             .clip(CircleShape)
             .background(softGradient(cell.color)),
         contentAlignment = Alignment.Center,
