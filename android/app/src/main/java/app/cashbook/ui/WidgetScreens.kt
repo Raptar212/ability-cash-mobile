@@ -13,9 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,106 +35,77 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import app.cashbook.data.AccountBalance
 import app.cashbook.data.CashDao
 import app.cashbook.data.CategoryKind
-import app.cashbook.widget.BalanceWidget
 import app.cashbook.widget.WidgetSettings
 import app.cashbook.widget.WidgetTheme
 
-/** Меню → «Виджет»: что видно на виджете «Баланс». Каждое изменение сразу сохраняется и видно на столе. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Настройки виджета [s] плашками; [balances] — счета пользователя. Сохраняет вызывающий. */
 @Composable
-fun WidgetSettingsScreen(dao: CashDao, onBack: () -> Unit) {
-    val context = LocalContext.current
-    var s by remember { mutableStateOf(WidgetSettings.load(context)) }
-    val unordered by remember { dao.balances() }.collectAsState(initial = emptyList())
-    val balances = unordered.inUserOrder()
-    fun update(n: WidgetSettings) {
-        s = n
-        WidgetSettings.save(context, n)
-        BalanceWidget.refresh(context)
-    }
+internal fun WidgetForm(balances: List<AccountBalance>, s: WidgetSettings, update: (WidgetSettings) -> Unit) {
     val codes = balances.map { it.currencyCode }.distinct()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад") } },
-                title = { Text("Виджет") },
-            )
-        },
-    ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
-            Text(
-                "Долгое нажатие на рабочем столе → Виджеты → Cashbook. Виджет растягивается: внизу видны расходы и счета.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-
-            // Группы настроек — плашками, как в остальных настройках.
-            Section {
-                SwitchRow("Остаток по валютам", "Сумма всех счетов одной валюты", s.showTotals) { update(s.copy(showTotals = it)) }
-                if (s.showTotals || s.showExpenses) {
-                    Chips {
-                        for (code in codes) {
-                            FilterChip(
-                                selected = code !in s.hiddenCurrencies,
-                                onClick = {
-                                    val hidden = if (code in s.hiddenCurrencies) s.hiddenCurrencies - code else s.hiddenCurrencies + code
-                                    update(s.copy(hiddenCurrencies = hidden))
-                                },
-                                label = { Text("$code ${symbol(code)}") },
-                            )
-                        }
-                    }
+    // Группы настроек — плашками, как в остальных настройках.
+    Section {
+        SwitchRow("Остаток по валютам", "Сумма всех счетов одной валюты", s.showTotals) { update(s.copy(showTotals = it)) }
+        if (s.showTotals || s.showExpenses) {
+            Chips {
+                for (code in codes) {
+                    FilterChip(
+                        selected = code !in s.hiddenCurrencies,
+                        onClick = {
+                            val hidden = if (code in s.hiddenCurrencies) s.hiddenCurrencies - code else s.hiddenCurrencies + code
+                            update(s.copy(hiddenCurrencies = hidden))
+                        },
+                        label = { Text("$code ${symbol(code)}") },
+                    )
                 }
             }
-            Section {
-                SwitchRow("Расходы за месяц", null, s.showExpenses) { update(s.copy(showExpenses = it)) }
-            }
-            Section {
-                SwitchRow("Отдельные счета", "Ничего не отмечено — все счета", s.showAccounts) { update(s.copy(showAccounts = it)) }
-                if (s.showAccounts) {
-                    Chips {
-                        for (b in balances) {
-                            FilterChip(
-                                selected = b.accountId in s.accountIds,
-                                onClick = {
-                                    val ids = if (b.accountId in s.accountIds) s.accountIds - b.accountId else s.accountIds + b.accountId
-                                    update(s.copy(accountIds = ids))
-                                },
-                                label = { Text(b.name) },
-                            )
-                        }
-                    }
+        }
+    }
+    Section {
+        SwitchRow("Расходы за месяц", null, s.showExpenses) { update(s.copy(showExpenses = it)) }
+    }
+    Section {
+        SwitchRow("Отдельные счета", "Ничего не отмечено — все счета", s.showAccounts) { update(s.copy(showAccounts = it)) }
+        if (s.showAccounts) {
+            Chips {
+                for (b in balances) {
+                    FilterChip(
+                        selected = b.accountId in s.accountIds,
+                        onClick = {
+                            val ids = if (b.accountId in s.accountIds) s.accountIds - b.accountId else s.accountIds + b.accountId
+                            update(s.copy(accountIds = ids))
+                        },
+                        label = { Text(b.name) },
+                    )
                 }
             }
-            Section {
-                SwitchRow("Кнопка «+ расход»", "Счёт по умолчанию:", s.showAdd) { update(s.copy(showAdd = it)) }
-                if (s.showAdd) {
-                    val current = balances.find { it.accountId == s.addAccountId } ?: balances.firstOrNull()
-                    Chips {
-                        for (b in balances) {
-                            FilterChip(
-                                selected = b.accountId == current?.accountId,
-                                onClick = { update(s.copy(addAccountId = b.accountId)) },
-                                label = { Text(b.name) },
-                            )
-                        }
-                    }
+        }
+    }
+    Section {
+        SwitchRow("Кнопка «+ расход»", "Счёт по умолчанию:", s.showAdd) { update(s.copy(showAdd = it)) }
+        if (s.showAdd) {
+            val current = balances.find { it.accountId == s.addAccountId } ?: balances.firstOrNull()
+            Chips {
+                for (b in balances) {
+                    FilterChip(
+                        selected = b.accountId == current?.accountId,
+                        onClick = { update(s.copy(addAccountId = b.accountId)) },
+                        label = { Text(b.name) },
+                    )
                 }
             }
-            Section {
-                Text("Вид", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp))
-                Chips {
-                    for (t in WidgetTheme.entries) {
-                        FilterChip(selected = s.theme == t, onClick = { update(s.copy(theme = t)) }, label = { Text(t.title) })
-                    }
-                }
+        }
+    }
+    Section {
+        Text("Вид", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp))
+        Chips {
+            for (t in WidgetTheme.entries) {
+                FilterChip(selected = s.theme == t, onClick = { update(s.copy(theme = t)) }, label = { Text(t.title) })
             }
         }
     }
@@ -156,7 +125,7 @@ internal fun SwitchRow(title: String, hint: String?, checked: Boolean, onChange:
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Chips(content: @Composable () -> Unit) {
+internal fun Chips(content: @Composable () -> Unit) {
     FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

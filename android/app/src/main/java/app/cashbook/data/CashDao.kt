@@ -87,6 +87,27 @@ interface CashDao {
         if (limit == null) deleteLimit(category.id) else saveLimit(limit)
     }
 
+    @Query("UPDATE accounts SET color = :color WHERE id = :id") suspend fun setAccountColor(id: Long, color: Int?)
+
+    /**
+     * «Настройка приложения» → «Применить»: только изменённое, одной транзакцией. [main] и [order] null —
+     * без изменений; [limits] — статья и новый лимит, null — убрать. [added] — новые валюты с временными id:
+     * те же id в остальных параметрах заменяются настоящими. [rates] — как в [saveRates].
+     */
+    @Transaction
+    suspend fun saveSettings(
+        main: Long?, order: List<Long>?, colors: Map<Long, Int?>, limits: Map<Long, CategoryLimit?>,
+        added: List<Currency>, rates: List<CurrencyRate>,
+    ) {
+        val ids = added.associate { it.id to addCurrency(it.code, it.name, it.precision) }
+        fun real(id: Long) = ids[id] ?: id
+        if (main != null) setMainCurrency(real(main))
+        if (order != null) setCurrencyOrder(order.map(::real))
+        saveRates(rates.map { it.copy(fromId = real(it.fromId), toId = real(it.toId)) })
+        for ((id, color) in colors) setAccountColor(id, color)
+        for ((id, limit) in limits) if (limit == null) deleteLimit(id) else saveLimit(limit.copy(currencyId = real(limit.currencyId)))
+    }
+
     /** Все уровни дерева одного вида, в порядке `.cash` (по id). */
     @Query("SELECT * FROM categories WHERE deleted = 0 AND kind = :kind ORDER BY id")
     fun categories(kind: CategoryKind): Flow<List<Category>>

@@ -2,6 +2,7 @@ package app.cashbook.widget
 
 import android.content.Context
 import app.cashbook.data.AccountBalance
+import app.cashbook.ui.Kopecks
 import app.cashbook.ui.fmt
 import app.cashbook.ui.showsZero
 import app.cashbook.ui.symbol
@@ -27,7 +28,7 @@ data class WidgetSettings(
     val showAdd: Boolean = true,
     val addAccountId: Long? = null,
     val theme: WidgetTheme = WidgetTheme.SYSTEM,
-) {
+) : java.io.Serializable { // черновик «Настройки приложения» хранится в Bundle
     companion object {
         private fun prefs(context: Context) = context.getSharedPreferences("widget", Context.MODE_PRIVATE)
 
@@ -72,12 +73,13 @@ fun widgetContent(
     balances: List<AccountBalance>,
     monthExpenses: Map<String, Long>,
     precisions: Map<String, Int>,
+    hideKopecks: Boolean = Kopecks.hidden,
 ): WidgetContent {
     // Нет сумм — «0»; суммы есть, но все валюты скрыты — «—», а не ложный ноль.
     // [skipZero] — валюты, чья сумма показывается нулём, не выводятся (как на плашке «Баланс»).
     fun line(sums: Map<String, Long>, sep: String = " · ", skipZero: Boolean = false): String {
         val visible = sums.filterKeys { it !in s.hiddenCurrencies }
-        return visible.map { (code, v) -> code to fmt(v, precisions[code] ?: 2) }
+        return visible.map { (code, v) -> code to fmt(v, precisions[code] ?: 2, hideKopecks = hideKopecks) }
             .filterNot { (_, shown) -> skipZero && showsZero(shown) }
             .map { (code, shown) -> "$shown ${symbol(code)}" }
             .ifEmpty { listOf(if (sums.isEmpty() || visible.isNotEmpty()) "0" else "—") }
@@ -88,7 +90,7 @@ fun widgetContent(
     return WidgetContent(
         totals = line(totals, sep = "\n", skipZero = true).takeIf { s.showTotals }, // валюта на строку: в одну не влезают
         expenses = "Расходы за месяц: ${line(monthExpenses)}".takeIf { s.showExpenses },
-        accounts = shown.joinToString("\n") { "${it.name}: ${fmt(it.balance, it.precision)} ${symbol(it.currencyCode)}" }
+        accounts = shown.joinToString("\n") { "${it.name}: ${fmt(it.balance, it.precision, hideKopecks = hideKopecks)} ${symbol(it.currencyCode)}" }
             .ifEmpty { "Счетов нет" }
             .takeIf { s.showAccounts },
         addAccountId = if (s.showAdd) (balances.find { it.accountId == s.addAccountId } ?: balances.firstOrNull())?.accountId else null,

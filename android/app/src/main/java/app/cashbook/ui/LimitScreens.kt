@@ -1,33 +1,19 @@
 package app.cashbook.ui
 
 import android.content.Context
-import android.widget.Toast
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -36,22 +22,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import app.cashbook.data.CashDao
-import app.cashbook.data.Category
-import app.cashbook.data.CategoryKind
 import app.cashbook.data.Currency
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-import java.time.LocalDate
 
 /**
- * Показ лимитов на главной (Настройки → Лимиты): ободок со значком «!» и цифры под кружком.
+ * Показ лимитов на главной (Настройки → Настройка приложения → Лимиты): ободок со значком «!» и цифры под кружком.
  * Хранится в SharedPreferences `app`; поля — состояние Compose, главная перерисовывается сразу.
  */
 object LimitView {
@@ -118,113 +96,6 @@ fun LimitStatus(use: LimitUse, modifier: Modifier = Modifier) = Text(
     limitStatus(use), modifier, style = MaterialTheme.typography.bodyMedium,
     color = if (use.level == LimitLevel.FULL) limitColor(use.level) else MaterialTheme.colorScheme.onSurfaceVariant,
 )
-
-/** Настройки → «Лимиты»: показ на главной и лимиты верхних статей расхода; [today] — день, чей месяц считается. */
-@Composable
-fun LimitsScreen(dao: CashDao, today: Long, onBack: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val month = remember(today) {
-        val now = LocalDate.ofEpochDay(today)
-        now.withDayOfMonth(1).toEpochDay() to now.withDayOfMonth(now.lengthOfMonth()).toEpochDay()
-    }
-    val categories by remember { dao.allCategories() }.collectAsState(initial = emptyList())
-    val currencies by remember { dao.currencies() }.collectAsState(initial = emptyList())
-    val limits by remember { dao.limits() }.collectAsState(initial = null)
-    val sums by remember(month) { dao.reportSums(month.first, month.second) }.collectAsState(initial = emptyList())
-    var editing by rememberSaveable { mutableStateOf<Long?>(null) }
-    val tops = categories.filter { it.parentId == null && it.kind == CategoryKind.EXPENSE }
-    val uses = limitUses(categories, sums, limits.orEmpty(), currencies)
-
-    SettingsScaffold("Лимиты", onBack) {
-        LazyColumn {
-            item {
-                Section {
-                    SwitchItem("Ободок", "На главной вокруг кружка статьи; от 100% — со значком «!»", LimitView.ring) { LimitView.save(context, ring = it) }
-                    SwitchItem("Цифры лимита", "Под суммой статьи на главной: «из 5 000»", LimitView.digits) { LimitView.save(context, digits = it) }
-                }
-            }
-            item {
-                Text(
-                    "Лимит на месяц. Подстатьи входят в лимит своей статьи, траты в другой валюте — нет.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                )
-            }
-            if (limits != null) itemsIndexed(tops, key = { _, c -> c.id }) { i, c ->
-                val use = uses[c.id]
-                ListItem(
-                    headlineContent = { Text(c.name) },
-                    supportingContent = {
-                        Text(
-                            use?.let(::limitLine) ?: "Без лимита",
-                            color = if (use?.level == LimitLevel.FULL) limitColor(LimitLevel.FULL) else Color.Unspecified,
-                        )
-                    },
-                    colors = plaqueListColors(),
-                    modifier = Modifier.plaqueItem(first = i == 0, last = i == tops.lastIndex)
-                        .clickable(onClickLabel = "Изменить лимит") { editing = c.id },
-                )
-            }
-        }
-    }
-
-    val c = tops.firstOrNull { it.id == editing }
-    val known = limits
-    if (c != null && known != null && currencies.isNotEmpty()) {
-        val old = known.firstOrNull { it.categoryId == c.id }
-        LimitDialog(c, old?.amount, old?.currencyId, currencies, onDismiss = { editing = null }) { text, currencyId ->
-            editing = null
-            scope.launch {
-                try {
-                    val limit = limitOf(c.id, currencyId, text)
-                    if (limit == null) dao.deleteLimit(c.id) else dao.saveLimit(limit)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Не удалось: ${e.message}", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SwitchItem(title: String, subtitle: String, on: Boolean, onChange: (Boolean) -> Unit) = ListItem(
-    headlineContent = { Text(title) },
-    supportingContent = { Text(subtitle) },
-    trailingContent = { Switch(checked = on, onCheckedChange = null) },
-    colors = plaqueListColors(),
-    modifier = Modifier.toggleable(value = on, role = Role.Switch, onValueChange = onChange),
-)
-
-/** Окно лимита статьи; [onSave] с пустым текстом — убрать лимит. */
-@Composable
-private fun LimitDialog(
-    category: Category,
-    amount: Long?,
-    currencyId: Long?,
-    currencies: List<Currency>,
-    onDismiss: () -> Unit,
-    onSave: (String, Long) -> Unit,
-) {
-    var currency by rememberSaveable { mutableStateOf((currencies.firstOrNull { it.id == currencyId } ?: currencies.main()!!).id) }
-    val precision = currencies.firstOrNull { it.id == currency }?.precision ?: 2
-    var text by rememberSaveable { mutableStateOf(amount?.let { limitInput(it, precision) }.orEmpty()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Лимит «${category.name}»") },
-        text = { LimitFields(text, { text = it }, currency, { currency = it }, currencies) },
-        confirmButton = {
-            TextButton(enabled = text.isNotBlank() && limitError(text, precision) == null, onClick = { onSave(text, currency) }) { Text("Сохранить") }
-        },
-        dismissButton = {
-            if (amount != null) TextButton(onClick = { onSave("", currency) }) { Text("Убрать лимит") }
-            TextButton(onClick = onDismiss) { Text("Отмена") }
-        },
-    )
-}
 
 /** Сумма лимита и её валюта (выбор валюты — когда сумма введена). */
 @OptIn(ExperimentalLayoutApi::class)

@@ -51,6 +51,15 @@ class CurrencyRatesTest {
         assertEquals(RateField(usd, eur, ""), rateField(usd, eur, emptyList(), "UAH"))
     }
 
+    /** Заданный курс — «=», посчитанный через главную — «≈», нет — null («не задано»). */
+    @Test fun ratioLines() {
+        assertEquals("1 $ = 41,5 ₴", ratioLine(rates, "UAH", "USD", "UAH"))
+        assertEquals("1 ₴ = 0,0241 $", ratioLine(rates, "UAH", "UAH", "USD"))
+        assertEquals("1 € ≈ 1,0843 $", ratioLine(rates, "UAH", "EUR", "USD"))
+        assertEquals("1 ₴ ≈ 0 $", ratioLine(listOf(PairRate("USD", "UAH", Money.parse("99999"))), "UAH", "UAH", "USD"))
+        assertNull(ratioLine(rates, "UAH", "PLN", "UAH"))
+    }
+
     @Test fun parsesRateInput() {
         assertEquals(0L, parseRate("  "))
         assertEquals(Money.parse("41.5"), parseRate("41,5"))

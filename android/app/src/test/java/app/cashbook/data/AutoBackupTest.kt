@@ -54,4 +54,18 @@ class AutoBackupTest {
         assertEquals("Ошибка: База занята", AutoBackup.statusText(true, last, "База занята", ZoneOffset.UTC))
         assertEquals("Включена, копии ещё не было", AutoBackup.statusText(true, 0, null, ZoneOffset.UTC))
     }
+
+    @Test fun folderPathForDisplay() {
+        val storage = "com.android.externalstorage.documents"
+        fun path(id: String, authority: String = storage) = AutoBackup.folderPath(authority, id, "/storage/emulated/0")
+        assertEquals("/storage/emulated/0/Download/Cashbook", path("primary:Download/Cashbook"))
+        assertEquals("/storage/emulated/0", path("primary:"))
+        assertEquals("/storage/1234-5678/Копии", path("1234-5678:Копии"))
+        assertEquals("/storage/emulated/0/Documents/a:b", path("home:a:b"))
+        val downloads = "com.android.providers.downloads.documents"
+        assertEquals("/storage/emulated/0/Download/X", path("raw:/storage/emulated/0/Download/X", downloads))
+        assertEquals("/storage/emulated/0/Download", path("downloads", downloads))
+        assertEquals("внутри /storage/emulated/0/Download", path("msd:123", downloads))
+        assertEquals("в другом приложении (com.cloud)", path("acc=1;doc=42", "com.cloud"))
+    }
 }

@@ -105,6 +105,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.rememberTextMeasurer
+import app.cashbook.data.AccountBalance
 import app.cashbook.data.CashDao
 import app.cashbook.data.Category
 import app.cashbook.data.CategoryKind
@@ -132,7 +133,7 @@ private val BubbleSize = 56.dp
 const val NO_ACCOUNTS = "Сначала заведите счёт: «+» у «Счета» на главном экране"
 
 /**
- * «Без копеек» (Настройки → Внешний вид): суммы на экранах и в виджете — целыми, с округлением.
+ * «Без копеек» (Настройки → Настройка приложения → Вид): суммы на экранах и в виджете — целыми, с округлением.
  * Только показ: в базе и при вводе копейки остаются. Хранится в SharedPreferences `app`;
  * [hidden] — состояние Compose, переключение сразу перерисовывает экраны.
  */
@@ -142,8 +143,11 @@ object Kopecks {
     private fun prefs(context: Context) = context.getSharedPreferences("app", Context.MODE_PRIVATE)
 
     fun load(context: Context) {
-        hidden = prefs(context).getBoolean("hide_kopecks", false)
+        hidden = saved(context)
     }
+
+    /** Сохранённое значение; [hidden] на время «Настройки приложения» — из неприменённого черновика. */
+    fun saved(context: Context) = prefs(context).getBoolean("hide_kopecks", false)
 
     fun save(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean("hide_kopecks", on).apply()
@@ -151,21 +155,23 @@ object Kopecks {
     }
 }
 
-/** Свёрнута ли панель «Доходы» на главном — помнится между запусками (SharedPreferences `app`). */
-private object IncomePanel {
+/** Свёрнута ли панель — помнится между запусками (SharedPreferences `app`, ключ [key]). */
+internal class CollapsedPanel(private val key: String) {
     private fun prefs(context: Context) = context.getSharedPreferences("app", Context.MODE_PRIVATE)
 
-    fun collapsed(context: Context) = prefs(context).getBoolean("income_collapsed", false)
+    fun collapsed(context: Context) = prefs(context).getBoolean(key, false)
 
-    fun save(context: Context, on: Boolean) = prefs(context).edit().putBoolean("income_collapsed", on).apply()
+    fun save(context: Context, on: Boolean) = prefs(context).edit().putBoolean(key, on).apply()
 }
+
+private val IncomePanel = CollapsedPanel("income_collapsed")
 
 /**
  * Формат для экрана: минус — «−» (U+2212, шириной с «+»), вне диапазона `Money.format` — «—».
- * При [Kopecks.hidden] — без дробной части; [exact] — всё равно с копейками (итог калькулятора при вводе).
+ * При [hideKopecks] — без дробной части; [exact] — всё равно с копейками (итог калькулятора при вводе).
  */
-fun fmt(amount: Long, precision: Int, exact: Boolean = false): String =
-    runCatching { Money.format(amount, if (Kopecks.hidden && !exact) 0 else precision).replace('-', '−') }.getOrDefault("—")
+fun fmt(amount: Long, precision: Int, exact: Boolean = false, hideKopecks: Boolean = Kopecks.hidden): String =
+    runCatching { Money.format(amount, if (hideKopecks && !exact) 0 else precision).replace('-', '−') }.getOrDefault("—")
 
 /** «1 234 ₴ · 20 $»; пусто — «0». [precisions] — точность по коду валюты, [sep] — между валютами. */
 fun multi(sums: Map<String, Long>?, precisions: Map<String, Int>, compact: Boolean, sep: String = " · "): String {
@@ -176,7 +182,7 @@ fun multi(sums: Map<String, Long>?, precisions: Map<String, Int>, compact: Boole
 }
 
 /** Ячейка ряда: кружок статьи или счёта с подписью и суммой; [negative] — сумма красным. */
-private data class Cell(
+internal data class Cell(
     val node: Node, val label: String, val amount: String, val color: Color,
     val negative: Boolean = false, val initials: String = "",
     val icon: ImageVector? = null, // иконка статьи; null — инициалы
@@ -184,7 +190,31 @@ private data class Cell(
 )
 
 /** Инициалы ряда — уникальные в ряду ([circleInitials]). */
-private fun List<Cell>.withInitials() = zip(circleInitials(map { it.label })) { c, i -> c.copy(initials = i) }
+internal fun List<Cell>.withInitials() = zip(circleInitials(map { it.label })) { c, i -> c.copy(initials = i) }
+
+/** Статья дохода на главной. */
+internal fun incomeCell(c: Category, sums: Map<String, Long>?, precisions: Map<String, Int>) =
+    Cell(Node(NodeKind.INCOME, c.id), c.name, multi(sums, precisions, compact = true, sep = "\n"), IncomeColor, icon = categoryIcon(c.icon))
+
+/** Статья расхода на главной; [use] — её лимит: показывать ли ободок [ring] и цифры [digits]. */
+internal fun expenseCell(
+    c: Category, use: LimitUse?, sums: Map<String, Long>?, precisions: Map<String, Int>,
+    ring: Boolean = LimitView.ring, digits: Boolean = LimitView.digits,
+): Cell {
+    val amount = if (use != null && digits) limitAmounts(sums, use, precisions) else multi(sums, precisions, compact = true, sep = "\n")
+    return Cell(Node(NodeKind.EXPENSE, c.id), c.name, amount, ExpenseColor, icon = categoryIcon(c.icon), limit = use.takeIf { ring })
+}
+
+/**
+ * Счёт на главной. На кружке — знак его валюты (₴, $, €; прочие — код): различает счета по валюте, имя — подпись.
+ * Карточка ([cards]) — в цвете счёта [color] и с копейками, если не включено «Без копеек» (остаток крупно); кружок — общий жёлтый.
+ */
+internal fun accountCell(b: AccountBalance, cards: Boolean, color: Color?) = Cell(
+    Node(NodeKind.ACCOUNT, b.accountId), b.name,
+    "${fmt(b.balance, if (cards) b.precision else 0)} ${symbol(b.currencyCode)}",
+    if (cards) color ?: AccountColor else AccountColor,
+    b.balance < 0, initials = symbol(b.currencyCode),
+)
 
 private data class Dragging(val cell: Cell, val pos: Offset)
 
@@ -232,29 +262,14 @@ fun HomeScreen(
     val order = currencies.inOrder().map { it.code } // валюты под кружками — в порядке окна «Валюты»
     val rolled = remember(categories, sums, order) { rollUp(categories, sums.sortedBy { order.indexOf(it.currencyCode) }) }
     val tops = categories.filter { it.parentId == null }
-    val incomeCells = tops.filter { it.kind == CategoryKind.INCOME }.map {
-        Cell(Node(NodeKind.INCOME, it.id), it.name, multi(rolled[it.id], precisions, compact = true, sep = "\n"), IncomeColor, icon = categoryIcon(it.icon))
-    }.withInitials()
+    val incomeCells = tops.filter { it.kind == CategoryKind.INCOME }.map { incomeCell(it, rolled[it.id], precisions) }.withInitials()
     // Свёрнутая панель: доходы за месяц; переносится только между валютами, число не рвётся по разрядам.
     val incomeTotal = multi(incomeTotals(sums, order), precisions, compact = true, sep = "\n")
         .replace(' ', '\u00A0').replace("\n", " · ")
     val expenseTops = tops.filter { it.kind == CategoryKind.EXPENSE }
     val limitUses = remember(categories, sums, limits, currencies) { limitUses(categories, sums, limits, currencies) }
-    val expenseCells = expenseTops.map {
-        val use = limitUses[it.id]
-        val amount = if (use != null && LimitView.digits) limitAmounts(rolled[it.id], use, precisions) else multi(rolled[it.id], precisions, compact = true, sep = "\n")
-        Cell(Node(NodeKind.EXPENSE, it.id), it.name, amount, ExpenseColor, icon = categoryIcon(it.icon), limit = use.takeIf { LimitView.ring })
-    }.withInitials()
-    val accountCells = balances.inUserOrder().map {
-        // На кружке счёта — знак его валюты (₴, $, €; прочие — код): различает счета по валюте, имя — подпись.
-        // Карточка — в цвете счёта и с копейками, если не включено «Без копеек» (остаток крупно); кружок — общий жёлтый.
-        Cell(
-            Node(NodeKind.ACCOUNT, it.accountId), it.name,
-            "${fmt(it.balance, if (cards) it.precision else 0)} ${symbol(it.currencyCode)}",
-            if (cards) colorById[it.accountId] ?: AccountColor else AccountColor,
-            it.balance < 0, initials = symbol(it.currencyCode),
-        )
-    }
+    val expenseCells = expenseTops.map { expenseCell(it, limitUses[it.id], rolled[it.id], precisions) }.withInitials()
+    val accountCells = balances.inUserOrder().map { accountCell(it, cards, colorById[it.accountId]) }
 
     // Валюты на плашке «Баланс» — в порядке окна «Валюты» (тап по плашке — оно).
     val balanceLines = balanceText(balanceGroups(balances, currencies.inOrder().map { it.code }), currencies.main()?.code, precisions)
@@ -577,7 +592,7 @@ private fun netText(lines: List<NetLine>): AnnotatedString {
 }
 
 @Composable
-private fun HeaderValue(
+internal fun HeaderValue(
     title: String,
     value: AnnotatedString,
     modifier: Modifier,
@@ -613,7 +628,7 @@ private fun HeaderValue(
  * Ряд кружков с заголовком; [onAdd] — кнопка «+» справа в заголовке (новая статья).
  * [onToggle] — панель сворачивается нажатием на заголовок; у свёрнутой ([collapsed]) вместо кружков [summary].
  */
-private fun Grid(
+internal fun Grid(
     title: String,
     cells: List<Cell>,
     hover: Node?,
@@ -696,7 +711,7 @@ fun Section(bottom: Dp = 8.dp, content: @Composable ColumnScope.() -> Unit) = Co
 /** Заголовок секции; [onAdd] — «+» справа; [onToggle] — вся строка, кроме «+», сворачивает секцию. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SectionHeader(
+internal fun SectionHeader(
     title: String,
     onAdd: (() -> Unit)?,
     addLabel: String,
@@ -729,13 +744,13 @@ private fun SectionHeader(
 
 /** Счета карточками (эксперимент): видно две целиком и край третьей; лента от первого счёта до последнего. */
 @Composable
-private fun Cards(
+internal fun Cards(
     title: String,
     cells: List<Cell>,
     hover: Node?,
     pulse: Set<Node>,
     pulsePhase: () -> Float,
-    onAdd: () -> Unit,
+    onAdd: (() -> Unit)?,
     state: LazyListState,
     rowModifier: Modifier,
     cellModifier: @Composable (Cell) -> Modifier,
@@ -756,7 +771,7 @@ private fun Cards(
 }
 
 /** Текст на карточке: тёмный на светлом цвете счёта, белый на тёмном. */
-private fun onCard(color: Color) = if (color.luminance() > 0.5f) Color(0xFF1C1B1F) else Color.White
+internal fun onCard(color: Color) = if (color.luminance() > 0.5f) Color(0xFF1C1B1F) else Color.White
 
 /** Карточка счёта: имя сверху, остаток крупно снизу; [highlighted] — цель броска, [pulse] — как у кружка. */
 @Composable

@@ -38,6 +38,9 @@ class KopecksTest {
     @Test
     fun widgetFollowsSetting() {
         Kopecks.hidden = true
+        // Настоящий виджет берёт сохранённое значение, а не черновик настроек из Kopecks.hidden.
+        val saved = widgetContent(WidgetSettings(showExpenses = true), emptyList(), mapOf("UAH" to m("0.18")), mapOf("UAH" to 2), hideKopecks = false)
+        assertEquals("Расходы за месяц: 0,18 ₴", saved.expenses)
         val c = widgetContent(WidgetSettings(showExpenses = true), emptyList(), mapOf("UAH" to m("0.18")), mapOf("UAH" to 2))
         assertEquals("Расходы за месяц: 0 ₴", c.expenses)
     }

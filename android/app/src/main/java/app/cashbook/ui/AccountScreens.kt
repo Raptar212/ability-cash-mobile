@@ -56,6 +56,28 @@ import app.cashbook.data.CashDao
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+/** Кружки [ACCOUNT_COLORS]; [current] — отмеченный (null — ни один). */
+@Composable
+internal fun ColorPicker(current: Int?, onPick: (Int) -> Unit) {
+    for (row in ACCOUNT_COLORS.withIndex().chunked(6)) {
+        // Шесть кружков на всю ширину — края совпадают с полями и кнопками.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            for ((i, argb) in row) {
+                val selected = argb == current
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).background(Color(argb))
+                        .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                        .selectable(selected, role = Role.RadioButton) { onPick(argb) }
+                        .semantics { contentDescription = ACCOUNT_COLOR_NAMES[i] },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) Icon(Icons.Filled.Check, null, tint = Color.White)
+                }
+            }
+        }
+    }
+}
+
 /** Форма счёта: [accountId] = 0 — новый счёт. Валюту существующего счёта не меняем: суммы операций в ней. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -159,23 +181,7 @@ fun AccountEditScreen(dao: CashDao, accountId: Long, onDone: () -> Unit) {
             Text("Цвет в ленте", style = MaterialTheme.typography.labelLarge)
             // Не выбран — отмечен авто-цвет по id; у нового счёта id ещё нет, отметки нет.
             val current = d.color ?: existing?.let { accountArgb(it.id, null) }
-            for (row in ACCOUNT_COLORS.withIndex().chunked(6)) {
-                // Шесть кружков на всю ширину — края совпадают с полями и кнопками.
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    for ((i, argb) in row) {
-                        val selected = argb == current
-                        Box(
-                            Modifier.size(48.dp).clip(CircleShape).background(Color(argb))
-                                .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-                                .selectable(selected, role = Role.RadioButton) { draft = d.copy(color = argb) }
-                                .semantics { contentDescription = ACCOUNT_COLOR_NAMES[i] },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (selected) Icon(Icons.Filled.Check, null, tint = Color.White)
-                        }
-                    }
-                }
-            }
+            ColorPicker(current) { draft = d.copy(color = it) }
             Button(
                 onClick = {
                     if (saving) return@Button // повторный клик в том же кадре — без дубля
