@@ -119,6 +119,17 @@ class OperationLogicTest {
         assertEquals(mapOf("UAH" to m("7")), r[27])
     }
 
+    @Test fun incomeTotalsPerCurrencyInOrder() {
+        val sums = listOf(
+            ReportSum(2, false, "USD", m("5"), 1),
+            ReportSum(2, false, "UAH", m("15"), 1),
+            ReportSum(null, false, "UAH", m("7"), 1), // без статьи — тоже доход месяца
+            ReportSum(13, true, "UAH", m("99"), 1),   // расход не входит
+        )
+        assertEquals(listOf("UAH" to m("22"), "USD" to m("5")), incomeTotals(sums, listOf("UAH", "USD")).toList())
+        assertEquals(emptyMap<String, Long>(), incomeTotals(emptyList(), listOf("UAH")))
+    }
+
     @Test fun descendantsInTreeOrderWithDepthAlphabetical() {
         assertEquals(
             listOf("Молочка" to 0, "Хлебобулочные" to 0, "Хлеб" to 1),
