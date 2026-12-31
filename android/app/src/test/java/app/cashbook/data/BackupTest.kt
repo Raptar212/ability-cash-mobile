@@ -98,6 +98,57 @@ class BackupTest {
         assertEquals(2, saved) // страховка не перезаписана импортированными данными
     }
 
+    /** Откат импорта и отмена отката — тем же путём, что в «Данных»: копия страховки, проверка, замена. */
+    @Test fun previousDataCanBeRevertedAndBack() {
+        assertNull(Backup.previous(ctx))
+        addAccount("A")
+        val copy = exportTo("copy3.db")
+        addAccount("B")
+        Backup.restore(ctx, copy)
+
+        fun revert() {
+            val import = File(ctx.cacheDir, "import.db")
+            Backup.previous(ctx)!!.inputStream().use { Backup.receive(it, import) }
+            assertNull(Backup.check(import, hash()))
+            assertTrue(Backup.restore(ctx, import))
+        }
+        revert()
+        assertEquals(setOf("A", "B"), names().toSet())
+        revert()
+        assertEquals(listOf("A"), names())
+    }
+
+    /** Убитый процесс между страховкой и заменой базы: возвращаемые данные остаются в [Backup.previous]. */
+    @Test fun interruptedReplaceKeepsPreviousData() {
+        val safety = File(ctx.filesDir, Backup.BEFORE_IMPORT).apply { writeText("текущие") }
+        val older = File(safety.path + ".old").apply { writeText("прежние") }
+        val staged = File(ctx.getDatabasePath(AppDatabase.NAME).path + ".import").apply { parentFile!!.mkdirs(); writeText("прежние") }
+        Backup.recover(ctx)
+        assertEquals("прежние", safety.readText())
+        assertFalse(older.exists() || staged.exists())
+
+        older.writeText("давние") // замена прошла, не успели убрать
+        Backup.recover(ctx)
+        assertEquals("прежние", safety.readText())
+        assertFalse(older.exists())
+    }
+
+    /** Последний шаг возврата не удался: рабочая база и прежние данные на месте. */
+    @Test fun failedLastStepKeepsBothDatabases() {
+        addAccount("A")
+        val copy = exportTo("copy4.db")
+        addAccount("B")
+        Backup.restore(ctx, copy) // рабочая — A, прежние — A и B
+        val before = Backup.previous(ctx)!!.readBytes()
+        val import = File(ctx.cacheDir, "import4.db").apply { writeBytes(before) }
+
+        assertThrows(java.io.IOException::class.java) { Backup.restore(ctx, import) { _, _ -> throw java.io.IOException("сбой") } }
+
+        assertEquals(listOf("A"), names())
+        assertTrue(before.contentEquals(Backup.previous(ctx)!!.readBytes()))
+        assertFalse(File(ctx.filesDir, Backup.BEFORE_IMPORT + ".old").exists())
+    }
+
     @Test fun failedRestoreLeavesWorkingDatabaseIntact() {
         addAccount("A")
         val dir = File(ctx.cacheDir, "notafile.db").apply { deleteRecursively(); mkdirs() } // чтение упадёт

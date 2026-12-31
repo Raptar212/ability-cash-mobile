@@ -30,6 +30,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -93,8 +94,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.InputStream
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import androidx.compose.ui.unit.dp
 
 /** Что вернёт «Отменить» в снекбаре: убрать только что добавленную операцию или вернуть удалённую. */
@@ -103,6 +108,10 @@ private sealed interface Undo {
     class Added(val id: Long, override val text: String) : Undo
     class Deleted(val op: Operation, override val text: String) : Undo
 }
+
+/** «31.12.2026 14:05» — когда данные заменили (время файла [previous]). */
+private fun replacedAt(previous: File): String =
+    Instant.ofEpochMilli(previous.lastModified()).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
 
 /** Ключ сохранённого состояния экрана «Аналитика» в `SaveableStateHolder`. */
 private const val CHARTS_KEY = "charts"
@@ -147,7 +156,6 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
-        val importFile = File(cacheDir, "import.db")
         Kopecks.load(this)
         Reminder.schedule(this) // будильник мог пропасть (принудительная остановка) — ставим заново
         setContent {
@@ -201,6 +209,11 @@ class MainActivity : ComponentActivity() {
                 var transferFrom by rememberSaveable { mutableStateOf<Long?>(null) } // «→» в ленте счёта: выбор получателя
                 val listState = rememberLazyListState()
                 var confirmImport by rememberSaveable { mutableStateOf(false) }
+                var importName by rememberSaveable { mutableStateOf("import.db") }
+                val importFile = File(cacheDir, importName) // проверенная копия, о которой спрашиваем
+                // Вопрос о замене — про возврат прежних данных: когда их заменили; null — про файл импорта.
+                var revertFrom by rememberSaveable { mutableStateOf<String?>(null) }
+                var preparing by remember { mutableStateOf(false) } // копия готовится — вторая не начинается
                 var restoring by rememberSaveable { mutableStateOf(false) }
                 // dao берётся заново после восстановления: прежний экземпляр Room мог быть закрыт reset().
                 val dao = remember(restoring) { AppDatabase.get(this@MainActivity).dao() }
@@ -232,6 +245,12 @@ class MainActivity : ComponentActivity() {
                     }
                     undo = null
                 }
+
+                DisposableEffect(Unit) {
+                    val stop = AutoBackup.observe(this@MainActivity) { autoTick++ }
+                    onDispose { stop() }
+                }
+                LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { Backup.recover(this@MainActivity) } } } // замену мог оборвать убитый процесс; сбой — повторит следующий запуск
 
                 fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
@@ -293,19 +312,39 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                    if (uri != null) io {
+                /**
+                 * Копия для замены базы: скопировать [source], проверить, спросить. Общий путь импорта и возврата прежних
+                 * данных ([revertAt] — когда их заменили). По одной за раз и каждая в своём файле: спросили про одну —
+                 * заменится именно она, даже если прежний экран (поворот) ещё дописывает свою.
+                 */
+                fun prepare(revertAt: String?, source: () -> InputStream) {
+                    if (preparing || confirmImport || restoring) return toast("Подождите: другая копия ещё не обработана")
+                    preparing = true
+                    io {
+                        val file = File(cacheDir, "import-${System.nanoTime()}.db")
                         try {
-                            val input = contentResolver.openInputStream(uri) ?: error("Не открыть файл")
-                            input.use { Backup.receive(it, importFile) }
-                            val problem = Backup.check(importFile, Backup.identityHash(AppDatabase.get(this)))
-                            if (problem == null) confirmImport = true else Backup.discard(importFile)
+                            cacheDir.listFiles { f -> f.name.startsWith("import") }?.forEach { it.delete() } // остатки оборванных попыток
+                            source().use { Backup.receive(it, file) }
+                            val problem = Backup.check(file, Backup.identityHash(AppDatabase.get(this)))
+                            if (problem == null) {
+                                importName = file.name
+                                revertFrom = revertAt
+                                confirmImport = true
+                            } else {
+                                Backup.discard(file)
+                            }
                             problem
                         } catch (e: Exception) {
-                            Backup.discard(importFile) // копия данных не остаётся в кэше
+                            Backup.discard(file) // копия данных не остаётся в кэше
                             throw e
+                        } finally {
+                            preparing = false
                         }
                     }
+                }
+
+                val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri != null) prepare(null) { contentResolver.openInputStream(uri) ?: error("Не открыть файл") }
                 }
 
                 val accountId = editing
@@ -591,6 +630,11 @@ class MainActivity : ComponentActivity() {
                                                 SelfUpdate.ownActivity = true
                                                 importer.launch(arrayOf("*/*"))
                                             },
+                                            Backup.previous(this@MainActivity)?.let { previous ->
+                                                SettingsItem("Вернуть прежние данные", "Какими были до замены ${replacedAt(previous)}") {
+                                                    prepare(replacedAt(previous)) { previous.inputStream() }
+                                                }
+                                            },
                                             SettingsItem("Автокопия", (autoTick + resumes.value).let { AutoBackup.status(this@MainActivity) }) {
                                                 autoDialog = true // и первый выбор папки — с предупреждением
                                             },
@@ -639,6 +683,11 @@ class MainActivity : ComponentActivity() {
                                         dayStatsTab = 0
                                     },
                                     onCurrencies = { currencyScreen = "main" },
+                                    backupError = remember(autoTick, resumes.value) { AutoBackup.error(this@MainActivity) },
+                                    onBackupError = {
+                                        go(Tab.SETTINGS)
+                                        section = "data"
+                                    },
                                     pulse = pulse,
                                     onPulsed = { pulse = emptySet() },
                                 )
@@ -761,11 +810,13 @@ class MainActivity : ComponentActivity() {
                             confirmImport = false
                             Backup.discard(importFile)
                         },
-                        title = { Text("Заменить данные?") },
+                        title = { Text(if (revertFrom != null) "Вернуть прежние данные?" else "Заменить данные?") },
                         text = {
                             Text(
-                                "Все счета и операции на телефоне заменятся данными из файла. " +
-                                    "Текущие данные сохранятся в резервную копию внутри приложения.",
+                                (
+                                    revertFrom?.let { "Все счета и операции станут такими, какими были до замены $it. Записанное после неё уйдёт. " }
+                                        ?: "Все счета и операции на телефоне заменятся данными из файла. "
+                                    ) + "Текущие данные сохранятся: их вернёт пункт «Вернуть прежние данные».",
                             )
                         },
                         confirmButton = {
@@ -775,7 +826,7 @@ class MainActivity : ComponentActivity() {
                                 drop = null
                                 undo = null // «Отменить» не должно вставлять в чужую, восстановленную базу
                                 restoring = true
-                            }) { Text("Заменить") }
+                            }) { Text(if (revertFrom != null) "Вернуть" else "Заменить") }
                         },
                         dismissButton = {
                             TextButton(onClick = {

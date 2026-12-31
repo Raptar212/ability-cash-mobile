@@ -121,7 +121,8 @@ fun OperationsScreen(
     val allOps by produceState<List<Operation>?>(null, searching) {
         if (searching) dao.allOperationsFlow().collect { value = it } else value = null
     }
-    val accounts by remember { dao.allAccounts() }.collectAsState(initial = emptyList())
+    val loadedAccounts by remember { dao.allAccounts() }.collectAsState(initial = null)
+    val accounts = loadedAccounts.orEmpty()
     val currencies by remember { dao.currencies() }.collectAsState(initial = emptyList())
     val categories by remember { dao.allCategories() }.collectAsState(initial = emptyList())
 
@@ -208,7 +209,8 @@ fun OperationsScreen(
         },
     ) { padding ->
         // До загрузки список не рисуем: пустой LazyColumn сбросил бы прокрутку при возврате из правки.
-        if (ops == null) return@Scaffold
+        // Счета тоже ждём: иначе в пустом месяце мелькала бы подсказка «Сначала заведите счёт».
+        if (ops == null || loadedAccounts == null) return@Scaffold
         if (days.isEmpty()) {
             val hint = when {
                 searching -> "Попробуйте другое слово, название статьи или сумму."

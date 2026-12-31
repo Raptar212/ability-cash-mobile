@@ -189,6 +189,8 @@ fun HomeScreen(
     onDrop: (Node, Node) -> Unit,
     onToday: (epochDay: Long) -> Unit,
     onCurrencies: () -> Unit,
+    backupError: String? = null, // последняя автокопия не удалась — почему
+    onBackupError: () -> Unit = {},
     pulse: Set<Node> = emptySet(),
     onPulsed: () -> Unit = {},
 ) {
@@ -462,6 +464,7 @@ fun HomeScreen(
             val target = hover ?: absorbing?.to
             val pulsePhase = { pulseAnim.value }
             Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                backupError?.let { BackupWarning(it, onBackupError) }
                 Grid("Доходы", incomeCells, target, pulse, pulsePhase, onAdd = { newCategory = CategoryKind.INCOME }) { cellModifier(it) }
                 if (cards) {
                     Cards(
@@ -506,6 +509,20 @@ fun HomeScreen(
             newCategory = null
             scope.launch { dao.insertCategory(Category(name = n, kind = kind)) }
         }
+    }
+}
+
+/** Автокопия не удалась: без этого о сбое узнали бы, только заглянув в «Настройки» → «Данные». */
+@Composable
+private fun BackupWarning(error: String, onClick: () -> Unit) = Surface(
+    onClick = onClick,
+    color = MaterialTheme.colorScheme.errorContainer,
+    shape = RoundedCornerShape(16.dp),
+    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp),
+) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text("Автокопия не удалась", style = MaterialTheme.typography.titleSmall)
+        Text("Причина: $error. Нажмите, чтобы открыть «Данные».", style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
     }
 }
 
