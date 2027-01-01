@@ -1,5 +1,6 @@
 package app.cashbook.widget
 
+import android.content.Intent
 import android.view.View
 import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
@@ -88,6 +89,7 @@ class BalanceWidgetTest {
         val add = shadowOf(ctx).nextStartedActivity
         assertEquals(1L, add.getLongExtra(BalanceWidget.EXTRA_ADD_ACCOUNT, 0))
         assertFalse(add.hasExtra(BalanceWidget.EXTRA_RECEIPT))
+        for (i in listOf(receipt, add)) assertEquals(0, i.flags and Intent.FLAG_ACTIVITY_CLEAR_TASK) // незаписанное не стирается
     }
 
     @Test fun settingsRoundTrip() {

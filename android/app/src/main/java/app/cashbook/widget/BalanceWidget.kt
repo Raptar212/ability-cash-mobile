@@ -119,24 +119,21 @@ class BalanceWidget : AppWidgetProvider() {
                 setViewVisibility(R.id.receipt, if (c.receipt) View.VISIBLE else View.GONE)
                 if (!clicks) return@apply
 
-                val open = PendingIntent.getActivity(
-                    context, 0, Intent(context, MainActivity::class.java),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                )
-                setOnClickPendingIntent(android.R.id.background, open)
-
-                // Свежая задача: быстрый ввод не ложится поверх открытого экрана приложения.
-                // [request] у кнопок разный: интенты отличаются только extra, иначе PendingIntent был бы общим.
-                fun entry(id: Int, request: Int, extra: Intent.() -> Unit) {
+                // В уже открытый экран, а не поверх него: начать ли новый ввод, решает MainActivity.onNewIntent.
+                // [request] у нажатий разный: интенты отличаются только extra, иначе PendingIntent был бы общим.
+                // 0–2 не брать: FLAG_UPDATE_CURRENT меняет только extra, и после обновления приложения
+                // остались бы флаги версий до 1.26.0 (CLEAR_TASK стирал незаписанное).
+                fun entry(id: Int, request: Int, extra: Intent.() -> Unit = {}) {
                     val intent = Intent(context, MainActivity::class.java).apply(extra)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                     setOnClickPendingIntent(
                         id,
                         PendingIntent.getActivity(context, request, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
                     )
                 }
-                if (c.addAccountId != null) entry(R.id.add, 1) { putExtra(EXTRA_ADD_ACCOUNT, c.addAccountId) }
-                if (c.receipt) entry(R.id.receipt, 2) { putExtra(EXTRA_RECEIPT, true) }
+                entry(android.R.id.background, 3)
+                if (c.addAccountId != null) entry(R.id.add, 4) { putExtra(EXTRA_ADD_ACCOUNT, c.addAccountId) }
+                if (c.receipt) entry(R.id.receipt, 5) { putExtra(EXTRA_RECEIPT, true) }
             }
     }
 }

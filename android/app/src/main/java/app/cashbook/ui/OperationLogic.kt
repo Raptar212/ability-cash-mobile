@@ -111,6 +111,16 @@ fun keepsSecond(second: String, touched: Boolean, amount: Long?, saved: Long?): 
 fun secondOf(op: Operation): Long? = if (op.type == OperationType.TRANSFER) op.incomeAmount else op.baseAmount
 
 /**
+ * В форме есть незаписанный ввод: строки сумм или комментарий не те, с которых она открылась (поля [seed], у новой
+ * операции пусто). [moved] — сменили счёт, статью или дату; в новой операции одно это ещё не ввод.
+ */
+fun hasInput(seed: Operation?, expr: String, expr2: String, comment: String, moved: Boolean): Boolean =
+    expr != seed?.let { toExpr(it.expenseAmount ?: it.incomeAmount!!) }.orEmpty() ||
+        expr2 != seed?.let(::secondOf)?.let(::toExpr).orEmpty() ||
+        comment.trim() != seed?.comment.orEmpty().trim() ||
+        (seed != null && moved)
+
+/**
  * Вторая сумма (строка ввода) после смены счетов на другие валюты: вернулись к валютам операции [seed] —
  * снова её сумма, иначе пусто (посчитается по курсу). Валюты — списания и зачисления, null — сторона статьи.
  */

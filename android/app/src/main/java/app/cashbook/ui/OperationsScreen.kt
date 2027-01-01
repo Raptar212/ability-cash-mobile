@@ -404,19 +404,24 @@ fun EditOperationScreen(
     onRepeat: (Operation) -> Unit,
     onDeleted: (Operation, String) -> Unit,
     onEditCategory: ((Long) -> Unit)? = null,
+    onDraft: (Boolean) -> Unit = {},
 ) {
     val loaded by produceState<Pair<Operation, Pair<Node, Node>>?>(null, id) {
         val op = dao.operation(id)
         if (op == null) onDone() else value = op to dropOf(op, dao.allCategories().first())
     }
     val (op, drop) = loaded ?: return
-    OperationScreen(dao, drop.first, drop.second, onDone, editing = op, onRepeat = { onRepeat(op) }, onDeleted = onDeleted, onEditCategory = onEditCategory)
+    OperationScreen(
+        dao, drop.first, drop.second, onDone, editing = op, onRepeat = { onRepeat(op) }, onDeleted = onDeleted,
+        onEditCategory = onEditCategory, onDraft = onDraft,
+    )
 }
 
 /** «Повторить сегодня»: новый ввод по образцу операции [id] — те же направление, статья, суммы и комментарий. */
 @Composable
 fun RepeatOperationScreen(
     dao: CashDao, id: Long, onDone: () -> Unit, onSaved: (Long, String, Node, Node) -> Unit, onEditCategory: ((Long) -> Unit)? = null,
+    onDraft: (Boolean) -> Unit = {},
 ) {
     val loaded by produceState<Pair<Operation, Pair<Node, Node>>?>(null, id) {
         val op = dao.operation(id)
@@ -425,7 +430,7 @@ fun RepeatOperationScreen(
     val (op, drop) = loaded ?: return
     OperationScreen(
         dao, drop.first, drop.second, onDone, template = op,
-        onSaved = { newId, text -> onSaved(newId, text, drop.first, drop.second) }, onEditCategory = onEditCategory,
+        onSaved = { newId, text -> onSaved(newId, text, drop.first, drop.second) }, onEditCategory = onEditCategory, onDraft = onDraft,
     )
 }
 

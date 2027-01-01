@@ -121,12 +121,38 @@ private fun replacedAt(previous: File): String =
 /** Ключ сохранённого состояния экрана «Аналитика» в `SaveableStateHolder`. */
 private const val CHARTS_KEY = "charts"
 
+/** Ключ [MainActivity.draft] в сохранённом состоянии. */
+private const val DRAFT_KEY = "draft"
+
 class MainActivity : ComponentActivity() {
     /** Открыт главный экран без диалогов — только отсюда обновление ставится молча (несохранённое не пропадёт). */
     @Volatile private var onHome = false
 
     /** Растёт при возврате в приложение: подпись «Автокопия» перечитывается после фоновой копии, главная берёт новый день. */
     private val resumes = mutableStateOf(0)
+
+    /** В форме операции или чека есть незаписанное: виджет к нему возвращает, а не начинает новый ввод. */
+    internal var draft = false
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(DRAFT_KEY, draft) // после выгрузки из памяти onNewIntent приходит раньше, чем соберётся форма
+    }
+
+    /** «+» или «Чек» на виджете, когда приложение уже открыто; ярлык и напоминание просто показывают экран. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (!intent.hasExtra(BalanceWidget.EXTRA_ADD_ACCOUNT) && !intent.hasExtra(BalanceWidget.EXTRA_RECEIPT)) return
+        if (draft) {
+            Toast.makeText(this, "Сначала запишите или закройте этот ввод", Toast.LENGTH_LONG).show()
+        } else {
+            // Терять нечего — чистый запуск: ввод не ложится поверх открытого раздела.
+            startActivity(
+                Intent(this, MainActivity::class.java).putExtras(intent)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            )
+        }
+    }
 
     override fun onResume() {
         super.onResume()
@@ -161,6 +187,7 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
+        draft = savedInstanceState?.getBoolean(DRAFT_KEY) ?: false
         Kopecks.load(this)
         LimitView.load(this)
         Reminder.schedule(this) // будильник мог пропасть (принудительная остановка) — ставим заново
@@ -197,6 +224,10 @@ class MainActivity : ComponentActivity() {
                 // Состояние аналитики (период, статья, открытое окно) переживает уход на правку операции;
                 // уход с вкладки его сбрасывает — как было, когда экран просто выходил из композиции.
                 val chartsState = rememberSaveableStateHolder()
+                // Введённое в форме операции переживает ✎ — форму статьи поверх неё; форму закрыли — забывается.
+                val formState = rememberSaveableStateHolder()
+                val formKey = drop?.let { "drop:$it" } ?: repeatOp?.let { "repeat:$it" } ?: editOp?.let { "edit:$it" }
+                DisposableEffect(formKey) { onDispose { formKey?.let(formState::removeState) } }
                 // Окно «Валюты и калькулятор» с плашки «Баланс»: "main" — само окно, "settings" — его ⚙.
                 var currencyScreen by rememberSaveable { mutableStateOf<String?>(null) }
                 var categoriesKind by rememberSaveable { mutableStateOf<CategoryKind?>(null) } // экран «Статьи»
@@ -260,6 +291,11 @@ class MainActivity : ComponentActivity() {
                     onDispose { stop() }
                 }
                 LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { Backup.recover(this@MainActivity) } } } // замену мог оборвать убитый процесс; сбой — повторит следующий запуск
+
+                /** Форма ушла под форму статьи (✎) — её незаписанное никуда не делось. */
+                fun formDraft(dirty: Boolean) {
+                    if (editCategory == null) draft = dirty
+                }
 
                 fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
@@ -509,6 +545,7 @@ class MainActivity : ComponentActivity() {
                                     onDone = { editCategory = null },
                                     // Удалена — её лента пуста и не нужна, форма операции на ней тоже: назад на главный.
                                     onDeleted = {
+                                        draft = false
                                         editCategory = null
                                         drop = null
                                         editOp = null
@@ -523,41 +560,50 @@ class MainActivity : ComponentActivity() {
                             operation != null -> {
                                 BackHandler { drop = null }
                                 val (from, to) = decodeDrop(operation)
-                                OperationScreen(
-                                    dao, from, to, onDone = { drop = null }, onSaved = { id, text -> saved(setOf(from, to), listOf(id), text) },
-                                    onEditCategory = { editCategory = it },
-                                )
+                                formState.SaveableStateProvider(formKey!!) {
+                                    OperationScreen(
+                                        dao, from, to, onDone = { drop = null }, onSaved = { id, text -> saved(setOf(from, to), listOf(id), text) },
+                                        onEditCategory = { editCategory = it }, onDraft = ::formDraft,
+                                    )
+                                }
                             }
                             repeatOp != null -> {
                                 BackHandler { repeatOp = null }
-                                RepeatOperationScreen(
-                                    dao, repeatOp!!, onDone = { repeatOp = null }, onSaved = { id, text, from, to -> saved(setOf(from, to), listOf(id), text) },
-                                    onEditCategory = { editCategory = it },
-                                )
+                                formState.SaveableStateProvider(formKey!!) {
+                                    RepeatOperationScreen(
+                                        dao, repeatOp!!, onDone = { repeatOp = null }, onSaved = { id, text, from, to -> saved(setOf(from, to), listOf(id), text) },
+                                        onEditCategory = { editCategory = it }, onDraft = ::formDraft,
+                                    )
+                                }
                             }
                             opId != null -> {
                                 BackHandler { editOp = null }
-                                EditOperationScreen(
-                                    dao,
-                                    opId,
-                                    onDone = { editOp = null },
-                                    onRepeat = { op ->
-                                        scope.launch {
-                                            // Новый ввод — только по активным счетам.
-                                            val archived = dao.archivedAccounts().first().map { it.id }.toSet()
-                                            if (usesAccount(op, archived)) {
-                                                toast("Счёт операции в архиве — повторить нельзя")
-                                            } else {
-                                                editOp = null
-                                                repeatOp = op.id
+                                formState.SaveableStateProvider(formKey!!) {
+                                    EditOperationScreen(
+                                        dao,
+                                        opId,
+                                        onDone = { editOp = null },
+                                        onRepeat = { op ->
+                                            scope.launch {
+                                                // Новый ввод — только по активным счетам.
+                                                val archived = dao.archivedAccounts().first().map { it.id }.toSet()
+                                                if (usesAccount(op, archived)) {
+                                                    toast("Счёт операции в архиве — повторить нельзя")
+                                                } else {
+                                                    editOp = null
+                                                    repeatOp = op.id
+                                                }
                                             }
-                                        }
-                                    },
-                                    onDeleted = { op, text -> undo = Undo.Deleted(op, "Удалено: $text") },
-                                    onEditCategory = { editCategory = it },
-                                )
+                                        },
+                                        onDeleted = { op, text -> undo = Undo.Deleted(op, "Удалено: $text") },
+                                        onEditCategory = { editCategory = it },
+                                        onDraft = ::formDraft,
+                                    )
+                                }
                             }
-                            receipt -> ReceiptScreen(dao, onDone = { receipt = false }, onSaved = { ids, nodes, text -> saved(nodes, ids, text) })
+                            receipt -> ReceiptScreen(
+                                dao, onDone = { receipt = false }, onSaved = { ids, nodes, text -> saved(nodes, ids, text) }, onDraft = ::formDraft,
+                            )
                             charts -> {
                                 BackHandler {
                                     charts = false

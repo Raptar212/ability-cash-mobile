@@ -32,7 +32,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -44,7 +43,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -88,10 +86,16 @@ private val LinesSaver = listSaver<List<ReceiptLine>, Any>(
  * «Чек»: одна покупка со счёта, разнесённая по статьям. Сначала счёт и вся сумма (дальше закреплены сверху),
  * потом строки; записать можно, только когда строки сошлись с суммой. Каждая строка — отдельный расход,
  * все пишутся одной транзакцией. [onSaved] — id расходов, их кружки и текст для «Отменить»; вызывается перед [onDone].
+ * [onDraft] — есть ли незаписанный ввод.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun ReceiptScreen(dao: CashDao, onDone: () -> Unit, onSaved: (ids: List<Long>, nodes: Set<Node>, text: String) -> Unit) {
+fun ReceiptScreen(
+    dao: CashDao,
+    onDone: () -> Unit,
+    onSaved: (ids: List<Long>, nodes: Set<Node>, text: String) -> Unit,
+    onDraft: (Boolean) -> Unit = {},
+) {
     val balances by remember { dao.balances() }.collectAsState(initial = null)
     val categories by remember { dao.allCategories() }.collectAsState(initial = null)
     val currencies by remember { dao.currencies() }.collectAsState(initial = null)
@@ -114,6 +118,9 @@ fun ReceiptScreen(dao: CashDao, onDone: () -> Unit, onSaved: (ids: List<Long>, n
     var discard by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    val dirty = totalExpr.isNotEmpty() || common.isNotBlank() || entered.isNotEmpty()
+    ReportDraft(dirty, onDraft)
 
     val accounts = balances?.inUserOrder() ?: return
     val cats = categories ?: return
@@ -141,7 +148,7 @@ fun ReceiptScreen(dao: CashDao, onDone: () -> Unit, onSaved: (ids: List<Long>, n
     val known = loaded?.takeIf { it.first == code } // счёт сменили — курс прежней валюты не годится
     val rate = known?.second
 
-    fun close() = if (totalExpr.isEmpty() && common.isBlank() && entered.isEmpty()) onDone() else discard = true
+    fun close() = if (dirty) discard = true else onDone()
     fun back() {
         error = null
         when {
@@ -335,13 +342,7 @@ fun ReceiptScreen(dao: CashDao, onDone: () -> Unit, onSaved: (ids: List<Long>, n
     }
 
     if (picking) DateDialog(date, onPick = { date = it }, onDismiss = { picking = false })
-    if (discard) AlertDialog(
-        onDismissRequest = { discard = false },
-        title = { Text("Закрыть чек?") },
-        text = { Text("Введённое не сохранится.") },
-        confirmButton = { TextButton(onClick = onDone) { Text("Закрыть") } },
-        dismissButton = { TextButton(onClick = { discard = false }) { Text("Продолжить ввод") } },
-    )
+    if (discard) DiscardDialog("Закрыть чек?", onClose = onDone, onDismiss = { discard = false })
 }
 
 /** «Продукты › Овощи»; статью успели удалить — так и сказано, такой чек не записать. */
