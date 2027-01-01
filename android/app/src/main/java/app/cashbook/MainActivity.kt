@@ -56,6 +56,7 @@ import app.cashbook.ui.AppTheme
 import app.cashbook.ui.BottomBar
 import app.cashbook.ui.Tab
 import app.cashbook.ui.AppSettingsScreen
+import app.cashbook.ui.ReceiptScreen
 import app.cashbook.ui.ReminderScreen
 import app.cashbook.data.CategoryKind
 import app.cashbook.ui.ArchivedAccountsScreen
@@ -109,7 +110,7 @@ import androidx.compose.ui.unit.dp
 /** Что вернёт «Отменить» в снекбаре: убрать только что добавленную операцию или вернуть удалённую. */
 private sealed interface Undo {
     val text: String
-    class Added(val id: Long, override val text: String) : Undo
+    class Added(val ids: List<Long>, override val text: String) : Undo
     class Deleted(val op: Operation, override val text: String) : Undo
 }
 
@@ -179,6 +180,7 @@ class MainActivity : ComponentActivity() {
                 // Месяц и прокрутка здесь, а не в ленте: возврат из правки — на то же место.
                 var listMonth by rememberSaveable { mutableStateOf<String?>(null) }
                 var editOp by rememberSaveable { mutableStateOf<Long?>(null) }
+                var receipt by rememberSaveable { mutableStateOf(false) } // «Чек»: покупка по нескольким статьям
                 var repeatOp by rememberSaveable { mutableStateOf<Long?>(null) } // «Повторить сегодня»: образец
                 // Поиск в общей ленте: null — закрыт, "" — открыт и пуст. Здесь, чтобы пережить правку операции.
                 var search by rememberSaveable { mutableStateOf<String?>(null) }
@@ -235,7 +237,7 @@ class MainActivity : ComponentActivity() {
                         when (action) {
                             is Undo.Added -> {
                                 pulse = emptySet()
-                                dao.operation(action.id)?.let { dao.deleteOperation(it) }
+                                dao.deleteOperations(action.ids)
                             }
                             // Тот же id, позиция и createdAt — операция встаёт на прежнее место ленты.
                             is Undo.Deleted -> try {
@@ -258,10 +260,10 @@ class MainActivity : ComponentActivity() {
 
                 fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
-                /** Новая операция записана: «Отменить», пульс кружков, лента наверх. */
-                fun saved(from: Node, to: Node, id: Long, text: String) {
-                    undo = Undo.Added(id, text)
-                    pulse = setOf(from, to)
+                /** Новая операция (или весь чек) записана: «Отменить», пульс кружков, лента наверх. */
+                fun saved(nodes: Set<Node>, ids: List<Long>, text: String) {
+                    undo = Undo.Added(ids, text)
+                    pulse = nodes
                     listState.requestScrollToItem(0) // новая операция — наверху ленты, иначе кажется, что не добавилась
                 }
 
@@ -372,7 +374,7 @@ class MainActivity : ComponentActivity() {
                 // Экран «Обновления» несохранённого ввода не держит — с него «Обновить» ставит сразу.
                 val home = !restoring && quickAdd == null && transferFrom == null && categoriesKind == null && !archive &&
                     currencyScreen == null && section != "app" && // там — неприменённые изменения
-                    accountId == null && editCategory == null && operation == null && opId == null && repeatOp == null && !charts && month == null
+                    accountId == null && editCategory == null && operation == null && opId == null && repeatOp == null && !receipt && !charts && month == null
                 // Остальные настройки тоже без несохранённого ввода — флаг settings
                 // сюда не входит: иначе «Обновить» на экране «Обновления» (открыт из настроек) не ставил бы сразу.
                 SideEffect { onHome = home && !confirmImport && updateOutcome == null }
@@ -391,7 +393,7 @@ class MainActivity : ComponentActivity() {
                 // формы и разделы настроек — без неё.
                 val overlay = restoring || quickAdd != null || transferFrom != null || categoriesKind != null || archive ||
                     updatesScreen || currencyScreen != null || accountId != null || editCategory != null ||
-                    operation != null || repeatOp != null || opId != null
+                    operation != null || repeatOp != null || opId != null || receipt
                 val allOps = listAccount == null && listCategory == null
                 val tab = when {
                     overlay -> null
@@ -519,14 +521,14 @@ class MainActivity : ComponentActivity() {
                                 BackHandler { drop = null }
                                 val (from, to) = decodeDrop(operation)
                                 OperationScreen(
-                                    dao, from, to, onDone = { drop = null }, onSaved = { id, text -> saved(from, to, id, text) },
+                                    dao, from, to, onDone = { drop = null }, onSaved = { id, text -> saved(setOf(from, to), listOf(id), text) },
                                     onEditCategory = { editCategory = it },
                                 )
                             }
                             repeatOp != null -> {
                                 BackHandler { repeatOp = null }
                                 RepeatOperationScreen(
-                                    dao, repeatOp!!, onDone = { repeatOp = null }, onSaved = { id, text, from, to -> saved(from, to, id, text) },
+                                    dao, repeatOp!!, onDone = { repeatOp = null }, onSaved = { id, text, from, to -> saved(setOf(from, to), listOf(id), text) },
                                     onEditCategory = { editCategory = it },
                                 )
                             }
@@ -552,6 +554,7 @@ class MainActivity : ComponentActivity() {
                                     onEditCategory = { editCategory = it },
                                 )
                             }
+                            receipt -> ReceiptScreen(dao, onDone = { receipt = false }, onSaved = { ids, nodes, text -> saved(nodes, ids, text) })
                             charts -> {
                                 BackHandler {
                                     charts = false
@@ -698,6 +701,7 @@ class MainActivity : ComponentActivity() {
                                         listState.requestScrollToItem(0)
                                     },
                                     onNewAccount = { editing = 0L },
+                                    onReceipt = { receipt = true },
                                     onDrop = { from, to -> drop = encodeDrop(from, to) },
                                     onToday = { day ->
                                         dayStats = day

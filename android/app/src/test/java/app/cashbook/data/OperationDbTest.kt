@@ -1,5 +1,6 @@
 package app.cashbook.data
 
+import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
@@ -7,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,6 +62,18 @@ class OperationDbTest {
         val b = spend(400, food, "b")
         val c = spend(400, food, "c")
         assertEquals(listOf(c, b, a), dao.allOperationsFlow().first().map { it.id })
+    }
+
+    @Test fun receiptIsWrittenWholeOrNotAtAll() = runBlocking {
+        fun op(category: Long) = Operation(date = 9, expenseAccountId = account, expenseAmount = Money.parse("10"), categoryId = category)
+        spend(9, food, "раньше")
+        assertThrows(SQLiteConstraintException::class.java) { runBlocking { dao.insertAllAtEndOfDay(listOf(op(food), op(999))) } }
+        assertEquals(1, dao.operations(9, 9).first().size) // первая строка не осталась без второй
+
+        val ids = dao.insertAllAtEndOfDay(listOf(op(food), op(leisure)))
+        assertEquals(listOf(1, 2), ids.map { dao.operation(it)!!.position })
+        dao.deleteOperations(ids) // «Отменить» — весь чек, прежняя операция на месте
+        assertEquals(listOf("раньше"), dao.operations(9, 9).first().map { it.comment })
     }
 
     @Test fun deletedOperationReturnsWithSameIdAndPosition() = runBlocking {
