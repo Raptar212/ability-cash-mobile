@@ -1,5 +1,6 @@
 package app.cashbook.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -49,6 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -101,6 +104,7 @@ internal val SAVE_HEIGHT = 68.dp // кнопка 52dp + отступы 8dp св�
  * (суммы, статья, комментарий; дата — сегодня), не правка. [onRepeat] — «Повторить сегодня» в правке.
  * [onDeleted] — операция удалена сразу, без вопроса (для «Отменить»: сама операция и текст).
  * [onEditCategory] — ✎ в заголовке: правка статьи расхода/дохода (у перевода статьи нет — ✎ нет).
+ * [onDraft] — есть ли незаписанный ввод; с ним ✕ и «Назад» переспрашивают.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,6 +119,7 @@ fun OperationScreen(
     onSaved: (id: Long, text: String) -> Unit = { _, _ -> },
     onDeleted: (Operation, String) -> Unit = { _, _ -> },
     onEditCategory: ((Long) -> Unit)? = null,
+    onDraft: (Boolean) -> Unit = {},
 ) {
     val seed = editing ?: template // поля берутся из правимой или образцовой операции
     // Правка — и для операций архивного счёта; новый ввод — только активные счета.
@@ -140,6 +145,7 @@ fun OperationScreen(
     var rateExpr by rememberSaveable { mutableStateOf("") }
     var ratePerFrom by rememberSaveable { mutableStateOf(true) }
     var rateFresh by rememberSaveable { mutableStateOf(true) } // первая клавиша в курсе вводит его заново
+    var rateTyped by rememberSaveable { mutableStateOf(false) } // курс набирали руками, а не подставили
     var field by rememberSaveable { mutableStateOf(FIELD_AMOUNT) } // куда вводит калькулятор
     var categoryId by rememberSaveable { mutableStateOf(seed?.categoryId) }
     var date by rememberSaveable { mutableStateOf(editing?.date ?: LocalDate.now().toEpochDay()) }
@@ -147,6 +153,7 @@ fun OperationScreen(
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var discard by rememberSaveable { mutableStateOf(false) } // вопрос «Закрыть без записи?»
     var commentFocused by remember { mutableStateOf(false) } // клавиатура открыта — калькулятор спрятан
     // Счета, выбранные в окне: списания и зачисления.
     var switchedFrom by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -164,8 +171,14 @@ fun OperationScreen(
     val to = switchedTo?.let { Node(NodeKind.ACCOUNT, it) }
         ?: root?.takeIf { type0 == OperationType.EXPENSE }?.let { Node(NodeKind.EXPENSE, it) } ?: initialTo
 
+    val moved = from != initialFrom || to != initialTo || categoryId != seed?.categoryId || (editing != null && date != editing.date)
+    val dirty = hasInput(seed, expr, expr2, comment, moved) || rateTyped
+    ReportDraft(dirty, onDraft)
+
     val accounts = balances?.associateBy { it.accountId } ?: return
     val cats = categories ?: return
+    // Подстатью удалили в форме статьи (✎) — расход останется на верхней.
+    LaunchedEffect(cats) { if (categoryId != null && cats.none { it.id == categoryId }) categoryId = null }
     val base = (currencies ?: return).firstOrNull() // базовая — первая по id
     val type = dropType(from, to)
     val fromAcc = if (from.kind == NodeKind.ACCOUNT) accounts[from.id] else null
@@ -304,10 +317,13 @@ fun OperationScreen(
         }
     }
 
+    val asks = dirty && !saving
+    BackHandler(enabled = asks) { discard = true }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.Filled.Close, "Отмена") } },
+                navigationIcon = { IconButton(onClick = { if (asks) discard = true else onDone() }) { Icon(Icons.Filled.Close, "Отмена") } },
                 title = {
                     Column {
                         Text(typeLabel, style = MaterialTheme.typography.labelMedium, color = typeColor)
@@ -363,6 +379,7 @@ fun OperationScreen(
                             keptFor = seed?.let { toExpr(it.expenseAmount ?: it.incomeAmount!!) }.orEmpty()
                             touched2 = false
                             rateExpr = ""
+                            rateTyped = false
                             rateFresh = true
                             field = FIELD_AMOUNT
                         }
@@ -494,7 +511,10 @@ fun OperationScreen(
                                     expr2 = ""
                                     touched2 = true
                                 }
-                                else -> rateExpr = ""
+                                else -> {
+                                    rateExpr = ""
+                                    rateTyped = true
+                                }
                             }
                         },
                     ) { key ->
@@ -513,6 +533,7 @@ fun OperationScreen(
                             expr2 = ""
                             rateExpr = Calc.press(start, key)
                             rateFresh = false
+                            rateTyped = true
                         }
                         else -> rateExpr = Calc.press(rateExpr, key)
                     }
@@ -528,7 +549,25 @@ fun OperationScreen(
     }
 
     if (picking) DateDialog(date, onPick = { date = it }, onDismiss = { picking = false })
+    if (discard) DiscardDialog("Закрыть без записи?", onClose = onDone, onDismiss = { discard = false })
 }
+
+/** Сообщает [onDraft], есть ли в форме незаписанное; форма закрыта — нет. */
+@Composable
+internal fun ReportDraft(dirty: Boolean, onDraft: (Boolean) -> Unit) = DisposableEffect(dirty) {
+    onDraft(dirty)
+    onDispose { onDraft(false) }
+}
+
+/** Вопрос перед закрытием формы с незаписанным вводом. */
+@Composable
+internal fun DiscardDialog(title: String, onClose: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(title) },
+    text = { Text("Введённое не сохранится.") },
+    confirmButton = { TextButton(onClick = onClose) { Text("Закрыть") } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Продолжить ввод") } },
+)
 
 /** Календарь выбора дня операции. */
 @OptIn(ExperimentalMaterial3Api::class)

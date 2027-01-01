@@ -11,8 +11,10 @@ import app.cashbook.data.OperationType
 import app.cashbook.data.ReportSum
 import app.cashbook.data.type
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OperationLogicTest {
@@ -34,6 +36,18 @@ class OperationLogicTest {
         assertEquals("7", typed("07"))              // ведущий ноль заменяется
         assertEquals("12", typed("123⌫"))
         assertEquals("9".repeat(13), typed("9".repeat(15))) // не больше 13 цифр
+    }
+
+    @Test fun hasInputOnlyWhenChanged() {
+        assertFalse(hasInput(null, "", "", " ", moved = true)) // новая: выбрали только статью или дату
+        assertTrue(hasInput(null, "5", "", "", moved = false))
+        assertTrue(hasInput(null, "", "", "АТБ", moved = false))
+        val op = Operation(date = 1, expenseAccountId = 10, expenseAmount = m("100"), baseAmount = m("4150"), categoryId = 13, comment = "АТБ")
+        assertFalse(hasInput(op, "100", "4150", "АТБ", moved = false)) // правку открыли и не тронули
+        assertTrue(hasInput(op, "100", "4150", "АТБ", moved = true))
+        assertTrue(hasInput(op, "101", "4150", "АТБ", moved = false))
+        assertTrue(hasInput(op, "100", "4200", "АТБ", moved = false))
+        assertTrue(hasInput(op, "100", "4150", "", moved = false))
     }
 
     @Test fun evalArithmetic() {

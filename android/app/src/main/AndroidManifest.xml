@@ -19,9 +19,11 @@
         android:label="Cashbook"
         android:supportsRtl="true"
         android:theme="@style/Theme.Cashbook">
+        <!-- singleTop: ярлык, виджет и напоминание возвращают в открытый экран, а не кладут новый поверх введённого. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
