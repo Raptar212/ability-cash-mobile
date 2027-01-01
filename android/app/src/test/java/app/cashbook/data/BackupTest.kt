@@ -47,6 +47,18 @@ class BackupTest {
         assertNull(Backup.check(exportTo("exp.db"), hash()))
     }
 
+    @Test fun shareCopyIsCompleteAndReplacesPrevious() {
+        addAccount("A")
+        val first = Backup.shareCopy(ctx, "cashbook-1.db")
+        addAccount("B")
+        val file = Backup.shareCopy(ctx, "cashbook-2.db")
+        assertNull(Backup.check(file, hash()))
+        assertFalse(first.exists()) // в кэше — только последняя копия
+        // Выдачу по content:// тут не проверить: FileProvider ищет папку по «/», на Windows путь с «\».
+        Backup.restore(ctx, file)
+        assertEquals(setOf("A", "B"), names().toSet())
+    }
+
     @Test fun rejectsEmptyGarbageForeignAndOtherVersion() {
         val h = hash()
         assertEquals("Файл пустой", Backup.check(File(ctx.cacheDir, "empty.db").apply { writeBytes(ByteArray(0)) }, h))

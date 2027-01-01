@@ -45,6 +45,26 @@ object Backup {
         open().use { out -> context.getDatabasePath(AppDatabase.NAME).inputStream().use { it.copyTo(out) } }
     }
 
+    /**
+     * Копия базы [name] для «Поделиться» — одна в `cache/share` (папка из `res/xml/share_paths.xml`): прошлая
+     * удаляется, а [name] каждый раз новое: прежний получатель по своей ссылке новую копию не прочтёт.
+     * Сразу после отправки удалять нельзя — почта и мессенджеры дочитывают файл позже.
+     */
+    @Synchronized // не посреди restore(): там файл базы подменяется
+    fun shareCopy(context: Context, name: String): File {
+        val dir = File(context.cacheDir, "share")
+        dir.deleteRecursively()
+        check(dir.mkdirs()) { "Не создать папку для копии" }
+        val file = File(dir, name)
+        try {
+            export(context, AppDatabase.get(context)) { file.outputStream() }
+        } catch (e: Exception) {
+            file.delete() // недописанную копию не отправить
+            throw e
+        }
+        return file
+    }
+
     /** Сбросить WAL в основной файл: дальше его можно копировать как целую базу. */
     private fun checkpoint(db: AppDatabase) = db.query("PRAGMA wal_checkpoint(TRUNCATE)", null).use { c ->
         check(c.moveToFirst() && c.getInt(0) == 0) { "База занята, повторите ещё раз" }
