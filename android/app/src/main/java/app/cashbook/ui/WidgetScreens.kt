@@ -102,6 +102,9 @@ internal fun WidgetForm(balances: List<AccountBalance>, s: WidgetSettings, updat
         }
     }
     Section {
+        SwitchRow("Кнопка «Чек»", "Под «+»: покупка по нескольким статьям", s.showReceipt) { update(s.copy(showReceipt = it)) }
+    }
+    Section {
         Text("Вид", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp))
         Chips {
             for (t in WidgetTheme.entries) {

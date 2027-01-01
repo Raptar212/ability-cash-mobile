@@ -28,6 +28,7 @@ data class WidgetSettings(
     val showAdd: Boolean = true,
     val addAccountId: Long? = null,
     val theme: WidgetTheme = WidgetTheme.SYSTEM,
+    val showReceipt: Boolean = true,
 ) : java.io.Serializable { // черновик «Настройки приложения» хранится в Bundle
     companion object {
         private fun prefs(context: Context) = context.getSharedPreferences("widget", Context.MODE_PRIVATE)
@@ -43,6 +44,7 @@ data class WidgetSettings(
                 showAdd = p.getBoolean("add", true),
                 addAccountId = p.getLong("addAccountId", 0L).takeIf { it > 0 },
                 theme = WidgetTheme.entries.find { it.name == p.getString("theme", null) } ?: WidgetTheme.SYSTEM,
+                showReceipt = p.getBoolean("receipt", true),
             )
         }
 
@@ -56,13 +58,20 @@ data class WidgetSettings(
                 .putBoolean("add", s.showAdd)
                 .putLong("addAccountId", s.addAccountId ?: 0L)
                 .putString("theme", s.theme.name)
+                .putBoolean("receipt", s.showReceipt)
                 .apply()
         }
     }
 }
 
-/** Текст виджета; null — раздел выключен. [addAccountId] null — кнопки «+» нет. */
-data class WidgetContent(val totals: String?, val expenses: String?, val accounts: String?, val addAccountId: Long?)
+/** Текст виджета; null — раздел выключен. [addAccountId] null — кнопки «+» нет, [receipt] — есть ли кнопка «Чек». */
+data class WidgetContent(
+    val totals: String?,
+    val expenses: String?,
+    val accounts: String?,
+    val addAccountId: Long?,
+    val receipt: Boolean = false,
+)
 
 /**
  * Содержимое виджета: [balances] — активные счета, [monthExpenses] — расходы текущего месяца по
@@ -94,5 +103,6 @@ fun widgetContent(
             .ifEmpty { "Счетов нет" }
             .takeIf { s.showAccounts },
         addAccountId = if (s.showAdd) (balances.find { it.accountId == s.addAccountId } ?: balances.firstOrNull())?.accountId else null,
+        receipt = s.showReceipt && balances.isNotEmpty(), // платить не с чего — кнопки нет, как и «+»
     )
 }

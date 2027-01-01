@@ -1,13 +1,19 @@
 package app.cashbook.widget
 
+import android.view.View
+import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
+import app.cashbook.R
 import app.cashbook.data.AccountBalance
 import app.cashbook.data.Money
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 class BalanceWidgetTest {
@@ -58,12 +64,36 @@ class BalanceWidgetTest {
         assertEquals("Расходы за месяц: 0", empty.expenses)
         assertEquals("Счетов нет", empty.accounts)
         assertNull(empty.addAccountId) // счетов нет — кнопки нет
+        assertFalse(empty.receipt)
+    }
+
+    /** «Чек» включается отдельно от «+», у каждой кнопки свой интент. */
+    @Test fun receiptButton() {
+        val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
+        fun widget(s: WidgetSettings) = BalanceWidget.views(ctx, widgetContent(s, all, emptyMap(), precisions), s.theme).apply(ctx, FrameLayout(ctx))
+        for (theme in WidgetTheme.entries) {
+            val off = widget(WidgetSettings(showReceipt = false, theme = theme))
+            assertEquals(View.GONE, off.findViewById<View>(R.id.receipt).visibility)
+            assertEquals(View.VISIBLE, off.findViewById<View>(R.id.add).visibility)
+            val on = widget(WidgetSettings(showAdd = false, theme = theme))
+            assertEquals(View.VISIBLE, on.findViewById<View>(R.id.receipt).visibility)
+            assertEquals(View.GONE, on.findViewById<View>(R.id.add).visibility)
+        }
+        val both = widget(WidgetSettings())
+        both.findViewById<View>(R.id.receipt).performClick()
+        val receipt = shadowOf(ctx).nextStartedActivity
+        assertTrue(receipt.getBooleanExtra(BalanceWidget.EXTRA_RECEIPT, false))
+        assertFalse(receipt.hasExtra(BalanceWidget.EXTRA_ADD_ACCOUNT))
+        both.findViewById<View>(R.id.add).performClick()
+        val add = shadowOf(ctx).nextStartedActivity
+        assertEquals(1L, add.getLongExtra(BalanceWidget.EXTRA_ADD_ACCOUNT, 0))
+        assertFalse(add.hasExtra(BalanceWidget.EXTRA_RECEIPT))
     }
 
     @Test fun settingsRoundTrip() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         assertEquals(WidgetSettings(), WidgetSettings.load(ctx)) // по умолчанию
-        val s = WidgetSettings(false, setOf("EUR"), true, true, setOf(5, 7), false, 7, WidgetTheme.DARK)
+        val s = WidgetSettings(false, setOf("EUR"), true, true, setOf(5, 7), false, 7, WidgetTheme.DARK, showReceipt = false)
         WidgetSettings.save(ctx, s)
         assertEquals(s, WidgetSettings.load(ctx))
     }

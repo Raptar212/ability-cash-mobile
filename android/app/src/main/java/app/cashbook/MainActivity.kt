@@ -180,7 +180,10 @@ class MainActivity : ComponentActivity() {
                 // Месяц и прокрутка здесь, а не в ленте: возврат из правки — на то же место.
                 var listMonth by rememberSaveable { mutableStateOf<String?>(null) }
                 var editOp by rememberSaveable { mutableStateOf<Long?>(null) }
-                var receipt by rememberSaveable { mutableStateOf(false) } // «Чек»: покупка по нескольким статьям
+                // «Чек»: покупка по нескольким статьям; сразу открыт при запуске кнопкой «Чек» на виджете.
+                var receipt by rememberSaveable {
+                    mutableStateOf(savedInstanceState == null && intent.getBooleanExtra(BalanceWidget.EXTRA_RECEIPT, false))
+                }
                 var repeatOp by rememberSaveable { mutableStateOf<Long?>(null) } // «Повторить сегодня»: образец
                 // Поиск в общей ленте: null — закрыт, "" — открыт и пуст. Здесь, чтобы пережить правку операции.
                 var search by rememberSaveable { mutableStateOf<String?>(null) }
