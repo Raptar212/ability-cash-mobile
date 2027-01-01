@@ -45,6 +45,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.core.content.FileProvider
 import app.cashbook.data.AppDatabase
 import app.cashbook.data.AutoBackup
 import app.cashbook.data.Backup
@@ -99,6 +100,7 @@ import java.io.File
 import java.io.InputStream
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -224,6 +226,7 @@ class MainActivity : ComponentActivity() {
                 var undo by remember { mutableStateOf<Undo?>(null) }
                 var autoTick by remember { mutableStateOf(0) } // подпись «Автокопия» перечитать
                 var autoDialog by remember { mutableStateOf(false) }
+                var shareDialog by remember { mutableStateOf(false) }
                 var pulse by remember { mutableStateOf<Set<Node>>(emptySet()) } // кружки только что записанной операции
                 LaunchedEffect(undo, dao) { // dao — новый после восстановления копии
                     val action = undo ?: return@LaunchedEffect
@@ -290,6 +293,20 @@ class MainActivity : ComponentActivity() {
                         }
                         "Копия базы сохранена"
                     }
+                }
+                /** Копия базы — в системное меню «Поделиться»: почта, мессенджеры, облако. */
+                fun share() = io {
+                    val file = Backup.shareCopy(this, "cashbook-${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss"))}.db")
+                    val send = Intent(Intent.ACTION_SEND)
+                        .setType("application/octet-stream")
+                        .putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(this, "$packageName.share", file))
+                        .putExtra(Intent.EXTRA_SUBJECT, file.name)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    withContext(Dispatchers.Main) {
+                        SelfUpdate.ownActivity = true // отправка — не уход из приложения: обновление не ставится поверх
+                        startActivity(Intent.createChooser(send, "Поделиться копией"))
+                    }
+                    null
                 }
                 val csvExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
                     if (uri != null) io {
@@ -620,6 +637,7 @@ class MainActivity : ComponentActivity() {
                                                 SelfUpdate.ownActivity = true
                                                 exporter.launch("cashbook-${LocalDate.now()}.db")
                                             },
+                                            SettingsItem("Поделиться копией базы", "Отправить файл почтой, в мессенджер или облако") { shareDialog = true },
                                             SettingsItem("Импорт копии базы") {
                                                 SelfUpdate.ownActivity = true
                                                 importer.launch(arrayOf("*/*"))
@@ -804,6 +822,26 @@ class MainActivity : ComponentActivity() {
                                 TextButton(onClick = { autoDialog = false }) { Text("Отмена") }
                             }
                         },
+                    )
+                }
+
+                if (shareDialog) {
+                    AlertDialog(
+                        onDismissRequest = { shareDialog = false },
+                        title = { Text("Поделиться копией базы?") },
+                        text = {
+                            Text(
+                                "В файле все ваши счета и операции, он не зашифрован: получатель сможет их увидеть. " +
+                                    "Открыть файл можно в Cashbook: «Настройки» → «Данные» → «Импорт копии базы».",
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                shareDialog = false
+                                share()
+                            }) { Text("Поделиться") }
+                        },
+                        dismissButton = { TextButton(onClick = { shareDialog = false }) { Text("Отмена") } },
                     )
                 }
 
