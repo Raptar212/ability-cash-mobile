@@ -47,6 +47,9 @@ class BalanceWidget : AppWidgetProvider() {
         /** Extra интента MainActivity: id счёта — открыть быстрый ввод расхода. */
         const val EXTRA_ADD_ACCOUNT = "app.cashbook.ADD_EXPENSE_ACCOUNT"
 
+        /** Extra интента MainActivity: true — открыть «Чек». */
+        const val EXTRA_RECEIPT = "app.cashbook.RECEIPT"
+
         /** Перерисовать все виджеты на рабочем столе; виджетов нет — ничего. */
         fun refresh(context: Context) {
             val ids = AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, BalanceWidget::class.java))
@@ -113,6 +116,7 @@ class BalanceWidget : AppWidgetProvider() {
                 }
 
                 setViewVisibility(R.id.add, if (c.addAccountId == null) View.GONE else View.VISIBLE)
+                setViewVisibility(R.id.receipt, if (c.receipt) View.VISIBLE else View.GONE)
                 if (!clicks) return@apply
 
                 val open = PendingIntent.getActivity(
@@ -121,16 +125,18 @@ class BalanceWidget : AppWidgetProvider() {
                 )
                 setOnClickPendingIntent(android.R.id.background, open)
 
-                if (c.addAccountId != null) {
-                    // Свежая задача: быстрый ввод не ложится поверх открытого экрана приложения.
-                    val add = Intent(context, MainActivity::class.java)
-                        .putExtra(EXTRA_ADD_ACCOUNT, c.addAccountId)
+                // Свежая задача: быстрый ввод не ложится поверх открытого экрана приложения.
+                // [request] у кнопок разный: интенты отличаются только extra, иначе PendingIntent был бы общим.
+                fun entry(id: Int, request: Int, extra: Intent.() -> Unit) {
+                    val intent = Intent(context, MainActivity::class.java).apply(extra)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                     setOnClickPendingIntent(
-                        R.id.add,
-                        PendingIntent.getActivity(context, 1, add, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+                        id,
+                        PendingIntent.getActivity(context, request, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
                     )
                 }
+                if (c.addAccountId != null) entry(R.id.add, 1) { putExtra(EXTRA_ADD_ACCOUNT, c.addAccountId) }
+                if (c.receipt) entry(R.id.receipt, 2) { putExtra(EXTRA_RECEIPT, true) }
             }
     }
 }
