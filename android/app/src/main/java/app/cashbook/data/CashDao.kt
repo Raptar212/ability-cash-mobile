@@ -204,6 +204,12 @@ interface CashDao {
     @Transaction
     suspend fun insertAtEndOfDay(operation: Operation): Long =
         insertOperation(operation.copy(position = nextPosition(operation.date)))
+
+    /** Расходы одного чека: записываются все или ни одного. */
+    @Transaction
+    suspend fun insertAllAtEndOfDay(operations: List<Operation>): List<Long> = operations.map { insertAtEndOfDay(it) }
+
+    @Query("DELETE FROM operations WHERE id IN (:ids)") suspend fun deleteOperations(ids: List<Long>)
     @Update suspend fun updateOperation(operation: Operation)
     @Delete suspend fun deleteOperation(operation: Operation)
     @Query("SELECT * FROM operations WHERE id = :id") suspend fun operation(id: Long): Operation?

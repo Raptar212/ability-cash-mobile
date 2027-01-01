@@ -57,8 +57,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -231,6 +232,7 @@ fun HomeScreen(
     onAccount: (Long) -> Unit,
     onCategoryFeed: (Long) -> Unit, // долгий тап по статье — её лента (расход или доход)
     onNewAccount: () -> Unit,
+    onReceipt: () -> Unit, // «Чек» в заголовке «Расходы»
     onDrop: (Node, Node) -> Unit,
     onToday: (epochDay: Long) -> Unit,
     onCurrencies: () -> Unit,
@@ -525,7 +527,10 @@ fun HomeScreen(
                 } else {
                     Grid("Счета", accountCells, target, pulse, pulsePhase, onAdd = onNewAccount, addLabel = "Новый счёт") { cellModifier(it) }
                 }
-                Grid("Расходы", expenseCells, target, pulse, pulsePhase, onAdd = { newCategory = CategoryKind.EXPENSE }) { cellModifier(it) }
+                Grid(
+                    "Расходы", expenseCells, target, pulse, pulsePhase, onAdd = { newCategory = CategoryKind.EXPENSE },
+                    action = { FilledTonalButton(onClick = { if (clickAllowed()) onReceipt() }) { Text("Чек") } },
+                ) { cellModifier(it) }
             }
             absorbing?.let { a ->
                 Circle(
@@ -639,9 +644,10 @@ internal fun Grid(
     collapsed: Boolean = false,
     summary: String = "",
     onToggle: (() -> Unit)? = null,
+    action: (@Composable () -> Unit)? = null,
     cellModifier: @Composable (Cell) -> Modifier,
 ) = Section(bottom = if (collapsed) 0.dp else 8.dp) { // свёрнутая — одна строка, по центру плашки
-    SectionHeader(title, onAdd, addLabel, collapsed, summary, onToggle)
+    SectionHeader(title, onAdd, addLabel, collapsed, summary, onToggle, action)
     if (collapsed) return@Section
     // Подписи ряда в две строки, если хоть одно название из нескольких слов не влезает в одну (длинное
     // название, крупный шрифт). Одно слово переносится только по слогам, а на это система не всегда
@@ -708,7 +714,7 @@ fun Section(bottom: Dp = 8.dp, content: @Composable ColumnScope.() -> Unit) = Co
     content = content,
 )
 
-/** Заголовок секции; [onAdd] — «+» справа; [onToggle] — вся строка, кроме «+», сворачивает секцию. */
+/** Заголовок секции; [onAdd] — «+» справа, [action] — кнопка перед ним; [onToggle] — вся строка, кроме «+», сворачивает секцию. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SectionHeader(
@@ -718,6 +724,7 @@ internal fun SectionHeader(
     collapsed: Boolean = false,
     summary: String = "",
     onToggle: (() -> Unit)? = null,
+    action: (@Composable () -> Unit)? = null,
 ) {
     val toggle = if (onToggle == null) Modifier else Modifier
         .clip(RoundedCornerShape(20.dp))
@@ -736,11 +743,17 @@ internal fun SectionHeader(
             }
             if (collapsed) Text(summary, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.titleSmall)
         }
+        action?.invoke()
         if (onAdd != null) {
-            IconButton(onClick = onAdd) { Icon(Icons.Filled.Add, addLabel) }
+            AddButton(addLabel, Modifier.padding(horizontal = 4.dp), onAdd)
         }
     }
 }
+
+/** «+» во всех разделах: на фоне, чтобы было видно, что это кнопка. */
+@Composable
+internal fun AddButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
+    FilledTonalIconButton(onClick = onClick, modifier = modifier) { Icon(Icons.Filled.Add, label) }
 
 /** Счета карточками (эксперимент): видно две целиком и край третьей; лента от первого счёта до последнего. */
 @Composable

@@ -90,8 +90,8 @@ private val KEYS = listOf("789÷", "456×", "123−", ",0⌫+")
 private const val FIELD_AMOUNT = 0
 private const val FIELD_RATE = 1
 private const val FIELD_SECOND = 2
-private val KEYPAD_MIN = 240.dp
-private val SAVE_HEIGHT = 68.dp // кнопка 52dp + отступы 8dp сверху и снизу
+internal val KEYPAD_MIN = 240.dp
+internal val SAVE_HEIGHT = 68.dp // кнопка 52dp + отступы 8dp сверху и снизу
 
 /**
  * Ввод операции после перетаскивания [initialFrom] → [initialTo]; [editing] — правка существующей.
@@ -527,28 +527,31 @@ fun OperationScreen(
         }
     }
 
-    if (picking) {
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = LocalDate.ofEpochDay(date).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
-        )
-        DatePickerDialog(
-            onDismissRequest = { picking = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let {
-                        date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()
-                    }
-                    picking = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text("Отмена") } },
-        ) { DatePicker(state) }
-    }
+    if (picking) DateDialog(date, onPick = { date = it }, onDismiss = { picking = false })
+}
+
+/** Календарь выбора дня операции. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DateDialog(date: Long, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = LocalDate.ofEpochDay(date).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                state.selectedDateMillis?.let { onPick(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()) }
+                onDismiss()
+            }) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    ) { DatePicker(state) }
 }
 
 /** Ряд активных счетов для смены счёта операции; [title] — подпись стороны перевода. */
 @Composable
-private fun AccountChips(title: String?, accounts: List<AccountBalance>, selected: Long, onPick: (Long) -> Unit) {
+internal fun AccountChips(title: String?, accounts: List<AccountBalance>, selected: Long?, onPick: (Long) -> Unit) {
     title?.let { Text(it, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 16.dp, top = 4.dp)) }
     // Открывается на выбранном счёте (слева — предыдущий), как ряд статей.
     val state = rememberLazyListState(accounts.indexOfFirst { it.accountId == selected }.coerceAtLeast(0))
@@ -589,19 +592,19 @@ private fun RateLine(text: String, unit: String, other: String, active: Boolean,
 
 /** [hint] — посчитанная сумма, пока [expr] пуст (серым). */
 @Composable
-private fun AmountLine(
+internal fun AmountLine(
     label: String?,
     expr: String,
     code: String,
     precision: Int,
     active: Boolean,
     hint: String? = null,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
 ) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .background(if (active && label != null) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.End,
@@ -633,7 +636,7 @@ private fun AmountLine(
 }
 
 @Composable
-private fun DateRow(date: Long, onPick: (Long) -> Unit, onCalendar: () -> Unit) {
+internal fun DateRow(date: Long, onPick: (Long) -> Unit, onCalendar: () -> Unit) {
     val today = LocalDate.now().toEpochDay()
     val other = date != today && date != today - 1
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -655,7 +658,7 @@ private val KEY_NAMES = mapOf('÷' to "Разделить", '×' to "Умнож�
 /** Калькулятор; долгое нажатие ⌫ — [onClear] (стереть поле целиком). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Keypad(modifier: Modifier, onClear: () -> Unit, onKey: (Char) -> Unit) {
+internal fun Keypad(modifier: Modifier, onClear: () -> Unit, onKey: (Char) -> Unit) {
     // Скруглённый верх — клавиатура «выезжает» плашкой, как остальные блоки.
     Column(
         modifier.fillMaxWidth()
